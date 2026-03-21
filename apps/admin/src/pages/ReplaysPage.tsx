@@ -14,6 +14,16 @@ type SerializedNode = {
   childNodes?: SerializedNode[];
 };
 
+type ReplayDomResult = {
+  html: string;
+  state: {
+    scrollX: number;
+    scrollY: number;
+    viewport?: { width?: number; height?: number };
+  };
+  usedFallback: boolean;
+};
+
 function applyElementState(element: Element, attributes: Record<string, string> = {}) {
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
     const replayValue = attributes.value;
@@ -92,8 +102,67 @@ function finalizeReplayDocument(doc: Document, snapshotHref: string, inlineStyle
   stabilizeStyle.textContent = `
     * { animation: none !important; transition: none !important; caret-color: transparent !important; }
     html, body { overflow: hidden !important; }
+    html { color-scheme: light; }
+    body { margin: 0; min-height: 100vh; }
+    iframe { pointer-events: none !important; }
   `;
   head.appendChild(stabilizeStyle);
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function buildFallbackReplayDom(detail: ReplayDetail, cursor: number): ReplayDomResult {
+  const currentEvent = detail.events[cursor] ?? detail.events[detail.events.length - 1] ?? null;
+  const lastHref = [...detail.events.slice(0, cursor + 1)]
+    .reverse()
+    .find((event) => typeof event.payload.href === 'string')?.payload.href;
+  const payloadPreview = currentEvent ? escapeHtml(JSON.stringify(currentEvent.payload, null, 2)) : '暂无 payload';
+  const route = escapeHtml(String(lastHref ?? detail.page ?? '/'));
+  const label = escapeHtml(currentEvent?.label ?? '暂无事件');
+  const type = escapeHtml(currentEvent?.type ?? 'unknown');
+
+  return {
+    html: `<!doctype html><html><head><meta charset="utf-8" /><base href="${route}" /><style>
+      :root { color-scheme: light; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 24px; background: linear-gradient(180deg, #f8fafc, #eef2ff); color: #0f172a; }
+      .shell { display: grid; gap: 16px; }
+      .card { background: rgba(255,255,255,0.92); border: 1px solid rgba(148,163,184,0.28); border-radius: 16px; padding: 16px 18px; box-shadow: 0 12px 32px rgba(15,23,42,0.08); }
+      .eyebrow { margin: 0 0 8px; color: #6366f1; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+      h1 { margin: 0; font-size: 18px; }
+      .meta { color: #475569; margin-top: 6px; }
+      pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.55; color: #0f172a; }
+    </style></head><body><div class="shell"><section class="card"><p class="eyebrow">Replay Fallback</p><h1>${route}</h1><div class="meta">当前无可用 DOM Snapshot，已回退到事件摘要预览</div></section><section class="card"><p class="eyebrow">Current Event</p><h1>${type}</h1><div class="meta">${label}</div></section><section class="card"><p class="eyebrow">Payload</p><pre>${payloadPreview}</pre></section></div></body></html>`,
+    state: {
+      scrollX: 0,
+      scrollY: 0,
+      viewport: { width: 1280, height: 720 },
+    },
+    usedFallback: true,
+  };
+}
+
+function findNearestSnapshotIndex(detail: ReplayDetail, cursor: number) {
+  for (let index = Math.min(cursor, detail.events.length - 1); index >= 0; index -= 1) {
+    if (detail.events[index]?.type === 'dom_snapshot') {
+      return index;
+    }
+  }
+
+  for (let index = cursor + 1; index < detail.events.length; index += 1) {
+    if (detail.events[index]?.type === 'dom_snapshot') {
+      return index;
+    }
+  }
+
+  return -1;
 }
 
 function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<number, Node>): Node {
@@ -126,24 +195,21 @@ function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<n
   return fragment;
 }
 
-function rebuildReplayDom(detail: ReplayDetail, cursor: number) {
+function rebuildReplayDom(detail: ReplayDetail, cursor: number): ReplayDomResult {
   const doc = document.implementation.createHTMLDocument('Replay Preview');
 
-  const snapshotIndex = [...detail.events.slice(0, cursor + 1)]
-    .map((event, index) => ({ event, index }))
-    .reverse()
-    .find((item) => item.event.type === 'dom_snapshot');
-  if (!snapshotIndex) {
-    return null;
+  const snapshotIndex = findNearestSnapshotIndex(detail, cursor);
+  if (snapshotIndex < 0) {
+    return buildFallbackReplayDom(detail, cursor);
   }
 
-  const snapshotEvent = snapshotIndex.event;
+  const snapshotEvent = detail.events[snapshotIndex];
 
   const root = snapshotEvent.payload.node as SerializedNode | undefined;
   const snapshotHref = String(snapshotEvent.payload.href ?? '');
   const inlineStyles = ((snapshotEvent.payload.inlineStyles as string[] | undefined) ?? []).filter((item) => typeof item === 'string');
   if (!root) {
-    return null;
+    return buildFallbackReplayDom(detail, cursor);
   }
 
   const nodeMap = new Map<number, Node>();
@@ -170,7 +236,8 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number) {
 
   finalizeReplayDocument(doc, snapshotHref, inlineStyles);
 
-  detail.events.slice(snapshotIndex.index + 1, cursor + 1).forEach((event) => {
+  const replayUntil = Math.max(snapshotIndex, cursor);
+  detail.events.slice(snapshotIndex + 1, replayUntil + 1).forEach((event) => {
     const payload = event.payload;
 
     if (event.type === 'mutation') {
@@ -239,6 +306,7 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number) {
   return {
     html: `<!doctype html>${doc.documentElement.outerHTML}`,
     state,
+    usedFallback: false,
   };
 }
 
@@ -339,6 +407,7 @@ export function ReplaysPage() {
   const [targetBox, setTargetBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const [pointerTrail, setPointerTrail] = useState<Array<{ x: number; y: number }>>([]);
   const [iframeScale, setIframeScale] = useState(1);
+  const [previewMode, setPreviewMode] = useState<'snapshot' | 'fallback'>('snapshot');
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const stageViewportRef = useRef<HTMLDivElement | null>(null);
@@ -366,6 +435,25 @@ export function ReplaysPage() {
 
     return Math.max(1, replayEvents[replayEvents.length - 1].timestamp - replayEvents[0].timestamp);
   }, [replayEvents]);
+  const replaySummary = useMemo(() => {
+    const networkCount = replayEvents.filter((event) => event.type === 'http' || event.type === 'xhr').length;
+    const errorCount = replayEvents.filter((event) => event.type === 'js_error' || event.type === 'resource_error').length;
+    const interactionCount = replayEvents.filter((event) => event.type === 'mouse_interaction' || event.type === 'input').length;
+
+    return {
+      totalSessions: replays?.length ?? 0,
+      networkCount,
+      errorCount,
+      interactionCount,
+    };
+  }, [replayEvents, replays]);
+  const replayDom = useMemo(() => {
+    if (!detail.data) {
+      return null;
+    }
+
+    return rebuildReplayDom(detail.data, cursor);
+  }, [detail.data, cursor]);
 
   useEffect(() => {
     if (!detail.data?.events.length || !targetTimestamp) {
@@ -413,20 +501,14 @@ export function ReplaysPage() {
 
   useEffect(() => {
     const iframe = iframeRef.current;
-    if (!iframe || !detail.data || !viewState) {
+    if (!iframe || !detail.data || !viewState || !replayDom) {
       setTargetBox(null);
       setPointerTrail([]);
+      setPreviewMode('snapshot');
       return;
     }
 
-    const replayDom = rebuildReplayDom(detail.data, cursor);
-    if (!replayDom) {
-      setTargetBox(null);
-      setPointerTrail([]);
-      return;
-    }
-
-    iframe.srcdoc = replayDom.html;
+    setPreviewMode(replayDom.usedFallback ? 'fallback' : 'snapshot');
     iframe.style.width = `${Math.max(320, Number(replayDom.state.viewport?.width ?? 0))}px`;
     iframe.style.height = `${Math.max(240, Number(replayDom.state.viewport?.height ?? 0))}px`;
 
@@ -447,11 +529,15 @@ export function ReplaysPage() {
         return;
       }
 
-      try {
-        doc.defaultView?.scrollTo(replayDom.state.scrollX, replayDom.state.scrollY);
-        const el = viewState.highlightedTargetId
-          ? doc.querySelector(`[data-replay-node-id="${viewState.highlightedTargetId}"]`)
-          : null;
+        try {
+          doc.defaultView?.scrollTo(replayDom.state.scrollX, replayDom.state.scrollY);
+          if (replayDom.usedFallback) {
+            setTargetBox(null);
+            return;
+          }
+          const el = viewState.highlightedTargetId
+            ? doc.querySelector(`[data-replay-node-id="${viewState.highlightedTargetId}"]`)
+            : null;
         if (!el) {
           setTargetBox(null);
           return;
@@ -472,7 +558,9 @@ export function ReplaysPage() {
         setTargetBox(null);
       }
     };
-  }, [viewState, currentEvent]);
+
+    iframe.srcdoc = replayDom.html;
+  }, [viewState, currentEvent, detail.data, cursor, replayDom]);
 
   useEffect(() => {
     const stageViewport = stageViewportRef.current;
@@ -492,17 +580,55 @@ export function ReplaysPage() {
   }, [viewState]);
 
   return (
-    <SectionCard
-      title="Session Replay"
-      subtitle="会话录制、错误锚点与行为时间线"
-      accent="linear-gradient(135deg, #40245d, #7f49a8)"
-    >
-      <div className="replay-layout">
+    <div className="page-grid">
+      <section className="dashboard-hero dashboard-hero-compact page-hero-replays">
+        <div className="dashboard-hero-main">
+          <p className="eyebrow">Session Replay</p>
+          <h3>让回放、错误锚点与行为时间线像专业监控平台一样协同工作。</h3>
+          <p>左侧专注当前会话预览，右侧集中展示回放池、调试面板与事件轨道，减少信息割裂。</p>
+        </div>
+        <div className="dashboard-hero-side">
+          <div>
+            <span>Replay Sessions</span>
+            <strong>{replaySummary.totalSessions}</strong>
+          </div>
+          <div>
+            <span>Network Hits</span>
+            <strong>{replaySummary.networkCount}</strong>
+          </div>
+          <div>
+            <span>Error Anchors</span>
+            <strong>{replaySummary.errorCount}</strong>
+          </div>
+        </div>
+      </section>
+
+      <SectionCard
+        title="会话回放"
+        subtitle="会话录制、错误锚点与行为时间线"
+        accent="linear-gradient(135deg, #40245d, #7f49a8)"
+      >
+      <div className="replay-layout replay-layout-elevated">
         <div className="replay-screen">
           {detail.data ? (
             <div className="player-shell">
-              <strong>{detail.data.page}</strong>
-              <p>{currentEvent ? `${new Date(currentEvent.timestamp).toLocaleTimeString()} / ${currentEvent.type}` : '暂无事件'}</p>
+              <div className="replay-session-header">
+                <div>
+                  <p className="eyebrow">Current Session</p>
+                  <strong>{detail.data.page}</strong>
+                  <p>{currentEvent ? `${new Date(currentEvent.timestamp).toLocaleTimeString()} / ${currentEvent.type}` : '暂无事件'}</p>
+                </div>
+                <div className="replay-session-kpis">
+                  <div>
+                    <span>Interactions</span>
+                    <strong>{replaySummary.interactionCount}</strong>
+                  </div>
+                  <div>
+                    <span>Timeline Events</span>
+                    <strong>{replayEvents.length}</strong>
+                  </div>
+                </div>
+              </div>
               {viewState ? (
                 <div className="replay-browser">
                   <div className="browser-top">
@@ -526,11 +652,11 @@ export function ReplaysPage() {
                       <div className="browser-card browser-card-accent">Checkout CTA</div>
                       <div className="browser-card">Form area</div>
                     </div>
-                    {viewState.hasSnapshot ? (
-                      <div className="dom-preview-shell">
-                        <p className="browser-label">
-                          DOM Snapshot {viewState.viewport.width > 0 ? `${viewState.viewport.width}x${viewState.viewport.height}` : ''}
-                        </p>
+                     {viewState.hasSnapshot || replayDom?.usedFallback ? (
+                       <div className="dom-preview-shell">
+                         <p className="browser-label">
+                           {previewMode === 'fallback' ? 'Fallback Preview' : 'DOM Snapshot'} {viewState.viewport.width > 0 ? `${viewState.viewport.width}x${viewState.viewport.height}` : ''}
+                         </p>
                         <div className="dom-preview-viewport" ref={stageViewportRef}>
                           <div
                             className="dom-preview-stage"
@@ -622,6 +748,7 @@ export function ReplaysPage() {
                 </select>
               </div>
               <input
+                className="replay-range"
                 max={Math.max(0, (detail.data.events.length ?? 1) - 1)}
                 min={0}
                 onChange={(event) => setCursor(Number(event.target.value))}
@@ -640,13 +767,22 @@ export function ReplaysPage() {
           )}
         </div>
         <div className="timeline">
+          <div className="replay-list-panel">
+            <div className="monitoring-table-headline">
+              <strong>Replay Pool</strong>
+              <span>{replays?.length ?? 0} sessions</span>
+            </div>
+          </div>
           {error ? <p className="status-message error">加载失败: {error}</p> : null}
           {loading && !replays ? <p className="status-message">Replay 数据加载中...</p> : null}
           {(replays ?? []).map((replay) => (
-            <div className="clickable-card" key={replay.id} onClick={() => setSelectedId(replay.id)}>
-              <strong>{replay.occurredAt}</strong>
+            <div className={selectedId === replay.id ? 'clickable-card replay-list-card replay-list-card-active' : 'clickable-card replay-list-card'} key={replay.id} onClick={() => setSelectedId(replay.id)}>
+              <div className="replay-list-card-top">
+                <strong>{replay.occurredAt}</strong>
+                <span className="table-chip">{replay.duration}</span>
+              </div>
               <p>
-                {replay.userLabel} / {replay.page} / 时长 {replay.duration}
+                {replay.userLabel} / {replay.page}
               </p>
               <p>{replay.highlight}</p>
             </div>
@@ -730,6 +866,7 @@ export function ReplaysPage() {
           ) : null}
         </div>
       </div>
-    </SectionCard>
+      </SectionCard>
+    </div>
   );
 }

@@ -601,9 +601,14 @@ export class MysqlStoreService implements OnModuleInit {
   private normalizeReplayEvent(event: Record<string, unknown>) {
     const rawType = String(event.type ?? 'replay');
     if (rawType === 'full_snapshot') {
+      const payload = parseJsonValue<Record<string, unknown>>(event.data, {});
+      const inlineStyles = parseJsonValue<string[]>((payload as { inlineStyles?: unknown }).inlineStyles, []);
       return {
         type: 'dom_snapshot',
-        payload: parseJsonValue<Record<string, unknown>>(event.data, {}),
+        payload: {
+          ...payload,
+          inlineStyles,
+        },
       };
     }
 

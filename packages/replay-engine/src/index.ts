@@ -52,6 +52,8 @@ type NodeState = {
   idToNode: Map<number, Node>;
 };
 
+const RESOURCE_URL_ATTRS = new Set(['src', 'href', 'poster']);
+
 function createNodeState(): NodeState {
   return {
     nextId: 1,
@@ -67,6 +69,50 @@ function getNodeId(node: Node, state: NodeState) {
   state.nodeToId.set(node, id);
   state.idToNode.set(id, node);
   return id;
+}
+
+function toAbsoluteUrl(value: string) {
+  try {
+    return new URL(value, window.location.href).href;
+  } catch {
+    return value;
+  }
+}
+
+function normalizeSrcset(value: string) {
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((candidate) => {
+      const [url, descriptor] = candidate.split(/\s+/, 2);
+      const absoluteUrl = toAbsoluteUrl(url);
+      return descriptor ? `${absoluteUrl} ${descriptor}` : absoluteUrl;
+    })
+    .join(', ');
+}
+
+function normalizeAttributeValue(name: string, value: string) {
+  if (!value) {
+    return value;
+  }
+
+  if (RESOURCE_URL_ATTRS.has(name)) {
+    return toAbsoluteUrl(value);
+  }
+
+  if (name === 'srcset') {
+    return normalizeSrcset(value);
+  }
+
+  return value;
+}
+
+function collectElementAttributes(element: Element) {
+  return Array.from(element.attributes).reduce<Record<string, string>>((acc, attr) => {
+    acc[attr.name] = normalizeAttributeValue(attr.name, attr.value);
+    return acc;
+  }, {});
 }
 
 function serializeNode(node: Node, state: NodeState): SerializedNode | null {
@@ -94,10 +140,7 @@ function serializeNode(node: Node, state: NodeState): SerializedNode | null {
     if (tagName === 'script') {
       return null;
     }
-    const attributes = Array.from(element.attributes).reduce<Record<string, string>>((acc, attr) => {
-      acc[attr.name] = attr.value;
-      return acc;
-    }, {});
+    const attributes = collectElementAttributes(element);
 
     if (element instanceof HTMLInputElement) {
       attributes.value = element.type === 'password' ? '***' : element.value;
@@ -164,6 +207,13 @@ function getStyleSheetCssText(sheet: CSSStyleSheet) {
 
 function collectInlineStyles() {
   const styleTexts = new Set<string>();
+
+  document.querySelectorAll('style').forEach((element) => {
+    const text = element.textContent?.trim();
+    if (text) {
+      styleTexts.add(text);
+    }
+  });
 
   Array.from(document.styleSheets).forEach((sheet) => {
     const cssText = getStyleSheetCssText(sheet as CSSStyleSheet).trim();
@@ -250,10 +300,7 @@ export function createReplayEngine(options: ReplayEngineOptions) {
       if (record.type === 'attributes' && record.target instanceof Element) {
         attributes.push({
           id: getNodeId(record.target, state),
-          attributes: Array.from(record.target.attributes).reduce<Record<string, string>>((acc, attr) => {
-            acc[attr.name] = attr.value;
-            return acc;
-          }, {}),
+          attributes: collectElementAttributes(record.target),
         });
       }
     }
@@ -281,7 +328,7 @@ export function createReplayEngine(options: ReplayEngineOptions) {
       state = createNodeState();
       startedAt = Date.now();
       events = [createFullSnapshot(state)];
-      deferredSnapshotTimers = [500, 1500].map((delay) =>
+      deferredSnapshotTimers = [500, 1500, 3000].map((delay) =>
         window.setTimeout(() => {
           events.push(createFullSnapshot(state));
         }, delay),
