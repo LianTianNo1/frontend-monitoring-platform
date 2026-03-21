@@ -5,6 +5,135 @@ import type { ReplayDetail } from '@monitor/shared';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
 import { fetchReplayDetail, fetchReplays } from '../lib/api';
 
+type SerializedNode = {
+  id: number;
+  type: 'document' | 'element' | 'text';
+  tagName?: string;
+  attributes?: Record<string, string>;
+  textContent?: string;
+  childNodes?: SerializedNode[];
+};
+
+function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<number, Node>): Node {
+  if (serialized.type === 'text') {
+    const node = doc.createTextNode(serialized.textContent ?? '');
+    nodeMap.set(serialized.id, node);
+    return node;
+  }
+
+  if (serialized.type === 'element') {
+    const element = doc.createElement(serialized.tagName ?? 'div');
+    Object.entries(serialized.attributes ?? {}).forEach(([key, value]) => {
+      element.setAttribute(key, value);
+    });
+    nodeMap.set(serialized.id, element);
+    (serialized.childNodes ?? []).forEach((child) => {
+      element.appendChild(createDomNode(child, doc, nodeMap));
+    });
+    return element;
+  }
+
+  const fragment = doc.createDocumentFragment();
+  nodeMap.set(serialized.id, fragment);
+  (serialized.childNodes ?? []).forEach((child) => {
+    fragment.appendChild(createDomNode(child, doc, nodeMap));
+  });
+  return fragment;
+}
+
+function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFrameElement) {
+  const doc = iframe.contentDocument;
+  if (!doc) {
+    return null;
+  }
+
+  const snapshotEvent = detail.events.find((event) => event.type === 'dom_snapshot');
+  if (!snapshotEvent) {
+    return null;
+  }
+
+  const root = snapshotEvent.payload.node as SerializedNode | undefined;
+  if (!root) {
+    return null;
+  }
+
+  const nodeMap = new Map<number, Node>();
+  const state = {
+    scrollX: Number(snapshotEvent.payload.scrollX ?? 0),
+    scrollY: Number(snapshotEvent.payload.scrollY ?? 0),
+    viewport: snapshotEvent.payload.viewport as { width?: number; height?: number } | undefined,
+  };
+
+  doc.open();
+  doc.write('<!doctype html><html><head></head><body></body></html>');
+  doc.close();
+
+  const htmlNode = (root.childNodes ?? []).find((child) => child.type === 'element' && child.tagName === 'html');
+  if (htmlNode) {
+    const built = createDomNode(htmlNode, doc, nodeMap);
+    if (built instanceof HTMLHtmlElement) {
+      doc.replaceChild(built, doc.documentElement);
+    }
+  }
+
+  detail.events.slice(0, cursor + 1).forEach((event) => {
+    const payload = event.payload;
+
+    if (event.type === 'mutation') {
+      const adds = (payload.adds as Array<{ parentId: number; node: SerializedNode }> | undefined) ?? [];
+      const removes = (payload.removes as Array<{ id: number }> | undefined) ?? [];
+      const texts = (payload.texts as Array<{ id: number; textContent: string }> | undefined) ?? [];
+      const attributes = (payload.attributes as Array<{ id: number; attributes: Record<string, string> }> | undefined) ?? [];
+
+      removes.forEach((item) => {
+        const node = nodeMap.get(item.id);
+        node?.parentNode?.removeChild(node);
+        nodeMap.delete(item.id);
+      });
+
+      texts.forEach((item) => {
+        const node = nodeMap.get(item.id);
+        if (node) {
+          node.textContent = item.textContent;
+        }
+      });
+
+      attributes.forEach((item) => {
+        const node = nodeMap.get(item.id);
+        if (node instanceof Element) {
+          Array.from(node.attributes).forEach((attr) => node.removeAttribute(attr.name));
+          Object.entries(item.attributes).forEach(([key, value]) => node.setAttribute(key, value));
+        }
+      });
+
+      adds.forEach((item) => {
+        const parent = nodeMap.get(item.parentId);
+        if (parent) {
+          parent.appendChild(createDomNode(item.node, doc, nodeMap));
+        }
+      });
+    }
+
+    if (event.type === 'input') {
+      const node = nodeMap.get(Number(payload.id ?? 0));
+      if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) {
+        node.value = String(payload.value ?? '');
+      }
+    }
+
+    if (event.type === 'scroll') {
+      state.scrollX = Number(payload.x ?? state.scrollX);
+      state.scrollY = Number(payload.y ?? state.scrollY);
+    }
+
+    if (event.type === 'viewport_resize') {
+      state.viewport = { width: Number(payload.width ?? 0), height: Number(payload.height ?? 0) };
+    }
+  });
+
+  return { nodeMap, state };
+}
+
 function deriveViewState(events: ReplayDetail['events'], cursor: number) {
   const state = {
     route: '/unknown',
@@ -147,8 +276,14 @@ export function ReplaysPage() {
 
   useEffect(() => {
     const iframe = iframeRef.current;
-    const doc = iframe?.contentDocument;
-    if (!iframe || !doc || !viewState?.highlightedTarget) {
+    if (!iframe || !detail.data || !viewState) {
+      setTargetBox(null);
+      return;
+    }
+
+    const replayDom = rebuildReplayDom(detail.data, cursor, iframe);
+    const doc = iframe.contentDocument;
+    if (!replayDom || !doc || !viewState.highlightedTarget) {
       setTargetBox(null);
       return;
     }
