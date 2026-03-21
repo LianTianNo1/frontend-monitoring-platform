@@ -23,6 +23,7 @@ function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<n
 
   if (serialized.type === 'element') {
     const element = doc.createElement(serialized.tagName ?? 'div');
+    element.setAttribute('data-replay-node-id', String(serialized.id));
     Object.entries(serialized.attributes ?? {}).forEach(([key, value]) => {
       element.setAttribute(key, value);
     });
@@ -155,10 +156,11 @@ function deriveViewState(events: ReplayDetail['events'], cursor: number) {
     status: 'Idle',
     lastAction: '等待事件',
     network: 'No recent request',
-    domHtml: '',
+    hasSnapshot: false,
     viewport: { width: 0, height: 0 },
     pointer: { x: 0, y: 0, target: '' },
     highlightedTarget: '',
+    highlightedTargetId: null as number | null,
     networkLogs: [] as string[],
     consoleLogs: [] as string[],
     breadcrumbs: [] as string[],
@@ -170,31 +172,35 @@ function deriveViewState(events: ReplayDetail['events'], cursor: number) {
       state.route = payload.href;
     }
 
-    if ((event.type === 'dom_snapshot' || event.type === 'dom_mutation') && typeof payload.html === 'string') {
-      state.domHtml = payload.html;
+    if (event.type === 'dom_snapshot') {
+      state.hasSnapshot = true;
       state.viewport = {
         width: Number((payload.viewport as { width?: number } | undefined)?.width ?? 0),
         height: Number((payload.viewport as { height?: number } | undefined)?.height ?? 0),
       };
-      state.status = event.type === 'dom_snapshot' ? 'Initial snapshot' : 'DOM updated';
+      state.status = 'Initial snapshot';
     }
 
-    if (event.type === 'click') {
-      state.lastAction = `Click ${String(payload.target ?? 'unknown target')}`;
+    if (event.type === 'mutation') {
+      state.status = 'DOM updated';
+    }
+
+    if (event.type === 'mouse_interaction') {
+      state.lastAction = `Click #${String(payload.targetId ?? 'unknown')}`;
       state.status = 'User interaction';
-      state.highlightedTarget = String(payload.target ?? 'unknown target');
+      state.highlightedTargetId = Number(payload.targetId ?? 0) || null;
       state.pointer = {
         x: Number(payload.x ?? state.pointer.x),
         y: Number(payload.y ?? state.pointer.y),
-        target: String(payload.target ?? state.pointer.target),
+        target: `#${String(payload.targetId ?? 'unknown')}`,
       };
     }
 
-    if (event.type === 'pointer_move') {
+    if (event.type === 'mouse_move') {
       state.pointer = {
         x: Number(payload.x ?? 0),
         y: Number(payload.y ?? 0),
-        target: String(payload.target ?? 'unknown'),
+        target: `#${String(payload.targetId ?? 'unknown')}`,
       };
     }
 
@@ -215,7 +221,7 @@ function deriveViewState(events: ReplayDetail['events'], cursor: number) {
       state.consoleLogs = state.consoleLogs.slice(0, 5);
     }
 
-    if (event.type === 'route' || event.type === 'form_field' || event.type === 'click' || event.type === 'http' || event.type === 'xhr') {
+    if (event.type === 'route' || event.type === 'form_field' || event.type === 'mouse_interaction' || event.type === 'http' || event.type === 'xhr') {
       state.breadcrumbs.unshift(`${event.type}: ${event.label}`);
       state.breadcrumbs = state.breadcrumbs.slice(0, 6);
     }
@@ -300,7 +306,7 @@ export function ReplaysPage() {
 
     const replayDom = rebuildReplayDom(detail.data, cursor, iframe);
     const doc = iframe.contentDocument;
-    if (!replayDom || !doc || !viewState.highlightedTarget) {
+    if (!replayDom || !doc) {
       setTargetBox(null);
     }
 
@@ -314,12 +320,14 @@ export function ReplaysPage() {
       }));
     setPointerTrail(trail);
 
-    if (!doc || !viewState.highlightedTarget) {
+    if (!doc) {
       return;
     }
 
     try {
-      const el = doc.querySelector(viewState.highlightedTarget);
+      const el = viewState.highlightedTargetId
+        ? doc.querySelector(`[data-replay-node-id="${viewState.highlightedTargetId}"]`)
+        : null;
       if (!el) {
         setTargetBox(null);
         return;
@@ -376,13 +384,13 @@ export function ReplaysPage() {
                       <div className="browser-card browser-card-accent">Checkout CTA</div>
                       <div className="browser-card">Form area</div>
                     </div>
-                    {viewState.domHtml ? (
+                    {viewState.hasSnapshot ? (
                       <div className="dom-preview-shell">
                         <p className="browser-label">
                           DOM Snapshot {viewState.viewport.width > 0 ? `${viewState.viewport.width}x${viewState.viewport.height}` : ''}
                         </p>
                         <div className="dom-preview-stage">
-                          <iframe className="dom-preview-frame" ref={iframeRef} srcDoc={viewState.domHtml} title="Replay DOM Preview" />
+                          <iframe className="dom-preview-frame" ref={iframeRef} title="Replay DOM Preview" />
                           {pointerTrail.map((point, index) => (
                             <div
                               className="pointer-trail-dot"
@@ -396,7 +404,7 @@ export function ReplaysPage() {
                           ))}
                           {targetBox ? (
                             <div
-                              className={currentEvent?.type === 'click' ? 'target-outline target-outline-click' : 'target-outline'}
+                              className={currentEvent?.type === 'mouse_interaction' ? 'target-outline target-outline-click' : 'target-outline'}
                               style={{
                                 left: `${targetBox.left}%`,
                                 top: `${targetBox.top}%`,
@@ -406,13 +414,13 @@ export function ReplaysPage() {
                             />
                           ) : null}
                           <div
-                            className={currentEvent?.type === 'click' ? 'pointer-dot pointer-dot-click' : 'pointer-dot'}
+                            className={currentEvent?.type === 'mouse_interaction' ? 'pointer-dot pointer-dot-click' : 'pointer-dot'}
                             style={{
                               left: `${Math.max(2, Math.min(96, (viewState.pointer.x / Math.max(1, viewState.viewport.width || 1280)) * 100))}%`,
                               top: `${Math.max(2, Math.min(96, (viewState.pointer.y / Math.max(1, viewState.viewport.height || 720)) * 100))}%`,
                             }}
                           />
-                          {viewState.highlightedTarget ? <div className="target-badge">{viewState.highlightedTarget}</div> : null}
+                          {viewState.pointer.target ? <div className="target-badge">{viewState.pointer.target}</div> : null}
                         </div>
                       </div>
                     ) : null}
@@ -481,6 +489,19 @@ export function ReplaysPage() {
                   <p key={item}>{item}</p>
                 ))}
               </div>
+            </div>
+          ) : null}
+          {detail.data?.events?.length ? (
+            <div className="marker-strip">
+              {detail.data.events.map((event, index) => (
+                <button
+                  className={`marker marker-${event.type} ${index === cursor ? 'marker-active' : ''}`}
+                  key={`marker-${event.timestamp}-${index}`}
+                  onClick={() => setCursor(index)}
+                  title={`${event.type} ${new Date(event.timestamp).toLocaleTimeString()}`}
+                  type="button"
+                />
+              ))}
             </div>
           ) : null}
           {detail.data?.events?.length ? (

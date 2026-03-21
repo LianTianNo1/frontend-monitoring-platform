@@ -212,6 +212,37 @@ export function createReplayEngine(options: ReplayEngineOptions) {
       startedAt = Date.now();
       events = [createFullSnapshot(state)];
 
+      Array.from(document.styleSheets).forEach((sheet, index) => {
+        try {
+          const owner = sheet.ownerNode;
+          if (owner instanceof HTMLStyleElement || owner instanceof HTMLLinkElement) {
+            const nodeId = getTargetNodeId(owner, state);
+            events.push({
+              type: 'incremental_snapshot',
+              timestamp: Date.now(),
+              data: {
+                source: 'mutation',
+                adds: [],
+                removes: [],
+                texts: [],
+                attributes: nodeId
+                  ? [
+                      {
+                        id: nodeId,
+                        attributes: owner instanceof HTMLLinkElement
+                          ? { rel: owner.rel, href: owner.href, 'data-style-index': String(index) }
+                          : { 'data-style-index': String(index) },
+                      },
+                    ]
+                  : [],
+              },
+            });
+          }
+        } catch {
+          // ignore cross-origin stylesheet access
+        }
+      });
+
       observer = new MutationObserver((records) => {
         recordMutation(records);
       });

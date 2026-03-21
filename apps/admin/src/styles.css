@@ -550,6 +550,48 @@ a {
   gap: 10px;
 }
 
+.marker-strip {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.marker {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: none;
+  opacity: 0.6;
+}
+
+.marker-active {
+  opacity: 1;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+}
+
+.marker-dom_snapshot,
+.marker-mutation {
+  background: #54b8ff;
+}
+
+.marker-http,
+.marker-xhr {
+  background: #4dd09d;
+}
+
+.marker-console {
+  background: #ffbf4d;
+}
+
+.marker-route,
+.marker-mouse_move,
+.marker-mouse_interaction,
+.marker-scroll,
+.marker-input,
+.marker-viewport_resize {
+  background: #b389ff;
+}
+
 .debug-panel {
   padding: 12px 14px;
   background: rgba(255, 255, 255, 0.03);
