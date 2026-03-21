@@ -243,14 +243,18 @@ export class MysqlStoreService implements OnModuleInit {
     const [successResult] = await this.pool.query(
       `SELECT COUNT(*) AS count FROM monitor_events ${whereClause} ${whereClause ? 'AND' : 'WHERE'} type = 'form' AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.status')) = 'submit_success'`,
     );
+    const trendWhereClause = this.buildEventWhereClause({
+      ...filters,
+      dateRange: filters.dateRange ?? '7d',
+    });
     const [trendResult] = await this.pool.query(`
       SELECT
-        DATE_FORMAT(timestamp, '%m-%d') AS date_bucket,
+        DATE(timestamp) AS day_bucket,
         SUM(CASE WHEN type = 'js_error' THEN 1 ELSE 0 END) AS error_count,
         SUM(CASE WHEN type = 'performance' THEN 1 ELSE 0 END) AS performance_count,
         SUM(CASE WHEN type IN ('http', 'xhr') AND level IN ('warning', 'error') THEN 1 ELSE 0 END) AS timeout_count
       FROM monitor_events
-      ${whereClause} ${whereClause ? 'AND' : 'WHERE'} timestamp >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+      ${trendWhereClause}
       GROUP BY DATE(timestamp)
       ORDER BY DATE(timestamp) ASC
     `);
@@ -274,7 +278,7 @@ export class MysqlStoreService implements OnModuleInit {
     const formRows = formResult as CountRow[];
     const successRows = successResult as CountRow[];
     const trendRows = trendResult as Array<RowDataPacket & {
-      date_bucket: string;
+      day_bucket: string;
       error_count: number;
       performance_count: number;
       timeout_count: number;
@@ -301,7 +305,7 @@ export class MysqlStoreService implements OnModuleInit {
       lcpP75: `${(lcpP75 / 1000).toFixed(1)}s`,
       apiFailureRate: `${totalHttp ? ((failedHttp / totalHttp) * 100).toFixed(1) : '0.0'}%`,
       stabilityTrend: trendRows.map((row) => ({
-        date: row.date_bucket,
+        date: new Date(row.day_bucket).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }).replace('/', '-'),
         errorCount: Number(row.error_count ?? 0),
         performanceCount: Number(row.performance_count ?? 0),
         timeoutCount: Number(row.timeout_count ?? 0),
