@@ -59,10 +59,7 @@ function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<n
 }
 
 function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFrameElement) {
-  const doc = iframe.contentDocument;
-  if (!doc) {
-    return null;
-  }
+  const doc = document.implementation.createHTMLDocument('Replay Preview');
 
   const snapshotIndex = [...detail.events.slice(0, cursor + 1)]
     .map((event, index) => ({ event, index }))
@@ -87,10 +84,6 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
     viewport: snapshotEvent.payload.viewport as { width?: number; height?: number } | undefined,
   };
 
-  doc.open();
-  doc.write('<!doctype html><html><head></head><body></body></html>');
-  doc.close();
-
   const htmlNode = (root.childNodes ?? []).find((child) => child.type === 'element' && child.tagName === 'html');
   if (htmlNode) {
     const built = createDomNode(htmlNode, doc, nodeMap);
@@ -107,6 +100,13 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
     }
     baseEl.setAttribute('href', snapshotHref);
   }
+
+  const stabilizeStyle = doc.createElement('style');
+  stabilizeStyle.textContent = `
+    * { animation: none !important; transition: none !important; }
+    html, body { overflow: hidden !important; }
+  `;
+  doc.head.appendChild(stabilizeStyle);
 
   detail.events.slice(snapshotIndex.index + 1, cursor + 1).forEach((event) => {
     const payload = event.payload;
@@ -173,15 +173,10 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
     }
   });
 
-  try {
-    iframe.style.width = `${Math.max(320, Number(state.viewport?.width ?? 0))}px`;
-    iframe.style.height = `${Math.max(240, Number(state.viewport?.height ?? 0))}px`;
-    doc.defaultView?.scrollTo(state.scrollX, state.scrollY);
-  } catch {
-    // ignore cross-document scroll issues in preview
-  }
-
-  return { nodeMap, state };
+  return {
+    html: `<!doctype html>${doc.documentElement.outerHTML}`,
+    state,
+  };
 }
 
 function deriveViewState(events: ReplayDetail['events'], cursor: number) {
@@ -357,10 +352,15 @@ export function ReplaysPage() {
     }
 
     const replayDom = rebuildReplayDom(detail.data, cursor, iframe);
-    const doc = iframe.contentDocument;
-    if (!replayDom || !doc) {
+    if (!replayDom) {
       setTargetBox(null);
+      setPointerTrail([]);
+      return;
     }
+
+    iframe.srcdoc = replayDom.html;
+    iframe.style.width = `${Math.max(320, Number(replayDom.state.viewport?.width ?? 0))}px`;
+    iframe.style.height = `${Math.max(240, Number(replayDom.state.viewport?.height ?? 0))}px`;
 
     const trail = detail.data.events
       .slice(0, cursor + 1)
@@ -372,33 +372,38 @@ export function ReplaysPage() {
       }));
     setPointerTrail(trail);
 
-    if (!doc) {
-      return;
-    }
-
-    try {
-      const el = viewState.highlightedTargetId
-        ? doc.querySelector(`[data-replay-node-id="${viewState.highlightedTargetId}"]`)
-        : null;
-      if (!el) {
+    iframe.onload = () => {
+      const doc = iframe.contentDocument;
+      if (!doc) {
         setTargetBox(null);
         return;
       }
 
-      const rect = el.getBoundingClientRect();
-      const rootRect = doc.documentElement.getBoundingClientRect();
-      const width = rootRect.width || 1;
-      const height = rootRect.height || 1;
+      try {
+        doc.defaultView?.scrollTo(replayDom.state.scrollX, replayDom.state.scrollY);
+        const el = viewState.highlightedTargetId
+          ? doc.querySelector(`[data-replay-node-id="${viewState.highlightedTargetId}"]`)
+          : null;
+        if (!el) {
+          setTargetBox(null);
+          return;
+        }
 
-      setTargetBox({
-        left: (rect.left / width) * 100,
-        top: (rect.top / height) * 100,
-        width: (rect.width / width) * 100,
-        height: (rect.height / height) * 100,
-      });
-    } catch {
-      setTargetBox(null);
-    }
+        const rect = el.getBoundingClientRect();
+        const rootRect = doc.documentElement.getBoundingClientRect();
+        const width = rootRect.width || 1;
+        const height = rootRect.height || 1;
+
+        setTargetBox({
+          left: (rect.left / width) * 100,
+          top: (rect.top / height) * 100,
+          width: (rect.width / width) * 100,
+          height: (rect.height / height) * 100,
+        });
+      } catch {
+        setTargetBox(null);
+      }
+    };
   }, [viewState, currentEvent]);
 
   useEffect(() => {
