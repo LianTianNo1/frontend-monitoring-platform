@@ -1,0 +1,5 @@
+export const DEFAULT_SAMPLE_RATE = 1;
+export const DEFAULT_REPLAY_SAMPLE_RATE = 0.1;
+export const DEFAULT_MAX_BREADCRUMBS = 20;
+export const DEFAULT_FLUSH_INTERVAL = 5000;
+export const DEFAULT_BATCH_SIZE = 10;

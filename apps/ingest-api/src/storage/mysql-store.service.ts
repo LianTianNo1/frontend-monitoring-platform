@@ -1,0 +1,377 @@
+import { Injectable, OnModuleInit } from '@nestjs/common';
+declare const require: (name: string) => any;
+declare const process: {
+  env: Record<string, string | undefined>;
+};
+
+const mysql = require('mysql2/promise') as {
+  createPool: (config: Record<string, unknown>) => Pool;
+};
+
+type RowDataPacket = Record<string, unknown>;
+
+type Pool = {
+  execute: (sql: string, values?: unknown[]) => Promise<[unknown, unknown]>;
+  query: (sql: string) => Promise<[unknown, unknown]>;
+};
+
+import type {
+  Envelope,
+  FormSummary,
+  IssueSummary,
+  OverviewMetrics,
+  ProjectSummary,
+  ReplaySegment,
+  ReplaySummary,
+} from '@monitor/shared';
+import {
+  forms as mockForms,
+  issues as mockIssues,
+  overview as mockOverview,
+  projects as mockProjects,
+  replays as mockReplays,
+} from '../mock-data';
+
+type CountRow = RowDataPacket & { count: number };
+
+type EventRow = RowDataPacket & {
+  event_id: string;
+  app_id: string;
+  type: string;
+  level: string;
+  timestamp: string;
+  session_id: string;
+  trace_id: string;
+  release_name: string | null;
+  env_name: string | null;
+  url: string;
+  user_json: string | null;
+  tags_json: string | null;
+  breadcrumbs_json: string | null;
+  payload_json: string;
+};
+
+type ReplayRow = RowDataPacket & {
+  segment_id: string;
+  session_id: string;
+  started_at: string;
+  ended_at: string;
+  events_json: string;
+};
+
+type FormRow = RowDataPacket & {
+  form_id: string;
+  status: 'submit_success' | 'submit_error';
+  fields_json: string | null;
+};
+
+const dbConfig = {
+  host: process.env.MONITOR_DB_HOST ?? '127.0.0.1',
+  port: Number(process.env.MONITOR_DB_PORT ?? '3306'),
+  database: process.env.MONITOR_DB_NAME ?? 'monit',
+  user: process.env.MONITOR_DB_USER ?? 'lang',
+  password: process.env.MONITOR_DB_PASSWORD ?? 'lang',
+  connectionLimit: 10,
+};
+
+@Injectable()
+export class MysqlStoreService implements OnModuleInit {
+  private pool!: Pool;
+
+  async onModuleInit() {
+    this.pool = mysql.createPool(dbConfig);
+    await this.ensureTables();
+    await this.seedProjects();
+  }
+
+  async appendEnvelope(envelope: Envelope) {
+    for (const event of envelope.events) {
+      await this.pool.execute(
+        `INSERT INTO monitor_events (
+          event_id, app_id, type, level, timestamp, session_id, trace_id,
+          release_name, env_name, url, user_json, tags_json, breadcrumbs_json, payload_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          event.eventId,
+          event.appId,
+          event.type,
+          event.level,
+          new Date(event.timestamp),
+          event.sessionId,
+          event.traceId,
+          event.release ?? null,
+          event.env ?? null,
+          event.url,
+          event.user ? JSON.stringify(event.user) : null,
+          event.tags ? JSON.stringify(event.tags) : null,
+          event.breadcrumbs ? JSON.stringify(event.breadcrumbs) : null,
+          JSON.stringify(event.payload),
+        ],
+      );
+    }
+  }
+
+  async appendReplay(segment: ReplaySegment) {
+    await this.pool.execute(
+      `INSERT INTO monitor_replays (segment_id, session_id, started_at, ended_at, events_json)
+       VALUES (?, ?, ?, ?, ?)`,
+      [
+        segment.segmentId,
+        segment.sessionId,
+        new Date(segment.startedAt),
+        new Date(segment.endedAt),
+        JSON.stringify(segment.events),
+      ],
+    );
+  }
+
+  async getProjects(): Promise<ProjectSummary[]> {
+    const [result] = await this.pool.query(
+      'SELECT id, name, envs_json, sample_rate, replay_sample_rate FROM monitor_projects ORDER BY id ASC',
+    );
+    const rows = result as RowDataPacket[];
+
+    if (!rows.length) {
+      return mockProjects;
+    }
+
+    return rows.map((row: RowDataPacket) => ({
+      id: String(row.id),
+      name: String(row.name),
+      envs: JSON.parse(String(row.envs_json ?? '[]')) as string[],
+      sampleRate: Number(row.sample_rate),
+      replaySampleRate: Number(row.replay_sample_rate),
+    }));
+  }
+
+  async getOverview(): Promise<OverviewMetrics> {
+    const [errorResult] = await this.pool.query(
+      "SELECT COUNT(*) AS count FROM monitor_events WHERE level = 'error'",
+    );
+    const [userResult] = await this.pool.query(
+      'SELECT COUNT(DISTINCT session_id) AS count FROM monitor_events',
+    );
+    const [replayResult] = await this.pool.query(
+      'SELECT COUNT(*) AS count FROM monitor_replays',
+    );
+    const [formResult] = await this.pool.query(
+      "SELECT COUNT(*) AS count FROM monitor_events WHERE type = 'form'",
+    );
+    const [successResult] = await this.pool.query(
+      "SELECT COUNT(*) AS count FROM monitor_events WHERE type = 'form' AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.status')) = 'submit_success'",
+    );
+
+    const errorRows = errorResult as CountRow[];
+    const userRows = userResult as CountRow[];
+    const replayRows = replayResult as CountRow[];
+    const formRows = formResult as CountRow[];
+    const successRows = successResult as CountRow[];
+
+    const formCount = Number(formRows[0]?.count ?? 0);
+    const successCount = Number(successRows[0]?.count ?? 0);
+
+    return {
+      errors24h: Number(errorRows[0]?.count ?? mockOverview.errors24h) || mockOverview.errors24h,
+      affectedUsers: Number(userRows[0]?.count ?? mockOverview.affectedUsers) || mockOverview.affectedUsers,
+      replaySessions: Number(replayRows[0]?.count ?? mockOverview.replaySessions) || mockOverview.replaySessions,
+      formSuccessRate: formCount ? successCount / formCount : mockOverview.formSuccessRate,
+      lcpP75: mockOverview.lcpP75,
+      apiFailureRate: mockOverview.apiFailureRate,
+    };
+  }
+
+  async getIssues(): Promise<IssueSummary[]> {
+    const [result] = await this.pool.query(
+      "SELECT * FROM monitor_events WHERE type = 'js_error' ORDER BY timestamp DESC LIMIT 300",
+    );
+    const rows = result as EventRow[];
+
+    if (!rows.length) {
+      return mockIssues;
+    }
+
+    const grouped = new Map<string, IssueSummary>();
+    for (const row of rows) {
+      const payload = JSON.parse(row.payload_json) as { message?: string };
+      const title = payload.message ?? 'Unknown Error';
+      const key = `${title}-${row.url}`;
+      const existing = grouped.get(key);
+
+      if (existing) {
+        existing.count += 1;
+        existing.lastSeenAt = new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false });
+        continue;
+      }
+
+      grouped.set(key, {
+        id: row.event_id,
+        title,
+        page: this.toPathname(row.url),
+        count: 1,
+        level: 'P1',
+        fingerprint: key,
+        environment: row.env_name ?? 'prod',
+        browser: 'Unknown Browser',
+        lastSeenAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+      });
+    }
+
+    return [...grouped.values()];
+  }
+
+  async getReplays(): Promise<ReplaySummary[]> {
+    const [result] = await this.pool.query(
+      'SELECT * FROM monitor_replays ORDER BY started_at DESC LIMIT 100',
+    );
+    const rows = result as ReplayRow[];
+
+    if (!rows.length) {
+      return mockReplays;
+    }
+
+    return rows.map((row: ReplayRow) => {
+      const events = JSON.parse(row.events_json) as Array<Record<string, unknown>>;
+
+      return {
+        id: row.segment_id,
+        sessionId: row.session_id,
+        userLabel: row.session_id,
+        page: String(events[0]?.href ?? '/'),
+        duration: `${Math.max(0, Math.round((new Date(row.ended_at).getTime() - new Date(row.started_at).getTime()) / 1000))}s`,
+        occurredAt: new Date(row.started_at).toLocaleString('zh-CN', { hour12: false }),
+        highlight: `录制到 ${events.length} 条回放事件`,
+      };
+    });
+  }
+
+  async getForms(): Promise<FormSummary[]> {
+    const [result] = await this.pool.query(
+      `SELECT
+        JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.formId')) AS form_id,
+        JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.status')) AS status,
+        JSON_EXTRACT(payload_json, '$.fields') AS fields_json
+       FROM monitor_events
+       WHERE type = 'form'
+       ORDER BY timestamp DESC`,
+    );
+    const rows = result as FormRow[];
+
+    if (!rows.length) {
+      return mockForms;
+    }
+
+    const grouped = new Map<string, { submits: number; success: number; error: number; fields: Map<string, number> }>();
+
+    for (const row of rows) {
+      const formId = row.form_id;
+      const record = grouped.get(formId) ?? {
+        submits: 0,
+        success: 0,
+        error: 0,
+        fields: new Map<string, number>(),
+      };
+
+      record.submits += 1;
+      if (row.status === 'submit_success') {
+        record.success += 1;
+      } else {
+        record.error += 1;
+      }
+
+      const fields = row.fields_json ? (JSON.parse(String(row.fields_json)) as string[]) : [];
+      for (const field of fields) {
+        record.fields.set(field, (record.fields.get(field) ?? 0) + 1);
+      }
+
+      grouped.set(formId, record);
+    }
+
+    return [...grouped.entries()].map(([formId, value]) => ({
+      formId,
+      submits: value.submits,
+      successRate: `${value.submits ? ((value.success / value.submits) * 100).toFixed(1) : '0.0'}%`,
+      abandonRate: `${value.submits ? ((value.error / value.submits) * 100).toFixed(1) : '0.0'}%`,
+      topErrorField: [...value.fields.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'n/a',
+    }));
+  }
+
+  private async ensureTables() {
+    await this.pool.execute(`
+      CREATE TABLE IF NOT EXISTS monitor_projects (
+        id VARCHAR(64) PRIMARY KEY,
+        name VARCHAR(128) NOT NULL,
+        envs_json JSON NOT NULL,
+        sample_rate DECIMAL(5,2) NOT NULL,
+        replay_sample_rate DECIMAL(5,2) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+
+    await this.pool.execute(`
+      CREATE TABLE IF NOT EXISTS monitor_events (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        event_id VARCHAR(128) NOT NULL UNIQUE,
+        app_id VARCHAR(128) NOT NULL,
+        type VARCHAR(64) NOT NULL,
+        level VARCHAR(32) NOT NULL,
+        timestamp DATETIME NOT NULL,
+        session_id VARCHAR(128) NOT NULL,
+        trace_id VARCHAR(128) NOT NULL,
+        release_name VARCHAR(128) NULL,
+        env_name VARCHAR(64) NULL,
+        url TEXT NOT NULL,
+        user_json JSON NULL,
+        tags_json JSON NULL,
+        breadcrumbs_json JSON NULL,
+        payload_json JSON NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_events_type (type),
+        INDEX idx_events_level (level),
+        INDEX idx_events_timestamp (timestamp)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+
+    await this.pool.execute(`
+      CREATE TABLE IF NOT EXISTS monitor_replays (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        segment_id VARCHAR(128) NOT NULL UNIQUE,
+        session_id VARCHAR(128) NOT NULL,
+        started_at DATETIME NOT NULL,
+        ended_at DATETIME NOT NULL,
+        events_json JSON NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_replays_started_at (started_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+  }
+
+  private async seedProjects() {
+    const [result] = await this.pool.query('SELECT COUNT(*) AS count FROM monitor_projects');
+    const rows = result as CountRow[];
+    if (Number(rows[0]?.count ?? 0) > 0) {
+      return;
+    }
+
+    for (const project of mockProjects) {
+      await this.pool.execute(
+        `INSERT INTO monitor_projects (id, name, envs_json, sample_rate, replay_sample_rate)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          project.id,
+          project.name,
+          JSON.stringify(project.envs),
+          project.sampleRate,
+          project.replaySampleRate,
+        ],
+      );
+    }
+  }
+
+  private toPathname(value: string) {
+    try {
+      return new URL(value).pathname || '/';
+    } catch {
+      return value;
+    }
+  }
+}

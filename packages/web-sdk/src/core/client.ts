@@ -1,0 +1,188 @@
+import {
+  DEFAULT_BATCH_SIZE,
+  DEFAULT_FLUSH_INTERVAL,
+  DEFAULT_MAX_BREADCRUMBS,
+  DEFAULT_REPLAY_SAMPLE_RATE,
+  DEFAULT_SAMPLE_RATE,
+  type Breadcrumb,
+  type InitOptions,
+  type MonitorEvent,
+  type MonitorUser,
+} from '@monitor/shared';
+import { createReplayEngine } from '@monitor/replay-engine';
+import { registerErrorCollector } from '../collectors/error';
+import { registerHttpCollector } from '../collectors/http';
+import { registerPerformanceCollector } from '../collectors/performance';
+import { registerRouteCollector } from '../collectors/route';
+import { createId } from '../utils/id';
+import { Transport } from './transport';
+
+type FormPayload = {
+  formId: string;
+  status: 'submit_success' | 'submit_error';
+  duration?: number;
+  fields?: string[];
+};
+
+export class MonitorClient {
+  private readonly sessionId = createId('session');
+  private readonly traceId = createId('trace');
+  private readonly queue: MonitorEvent[] = [];
+  private readonly breadcrumbs: Breadcrumb[] = [];
+  private readonly transport: Transport;
+  private flushTimer?: number;
+  private user?: MonitorUser;
+  private readonly replayEngine;
+
+  constructor(private readonly options: InitOptions) {
+    this.transport = new Transport({ dsn: options.dsn });
+    this.user = options.user;
+    this.replayEngine = createReplayEngine({
+      sessionId: this.sessionId,
+      emit: (segment) => {
+        const nextSegment = this.options.beforeReplaySend
+          ? this.options.beforeReplaySend(segment)
+          : segment;
+
+        if (nextSegment) {
+          void this.transport.sendReplay(nextSegment);
+        }
+      },
+    });
+  }
+
+  init() {
+    registerErrorCollector(this);
+    registerHttpCollector(this);
+    registerRouteCollector(this);
+    registerPerformanceCollector(this);
+    this.replayEngine.start();
+    this.scheduleFlush();
+  }
+
+  captureException(error: unknown, extra?: Record<string, unknown>) {
+    const normalizedError = error instanceof Error ? error : new Error(String(error));
+
+    this.pushEvent({
+      type: 'js_error',
+      level: 'error',
+      payload: {
+        message: normalizedError.message,
+        stack: normalizedError.stack,
+        ...extra,
+      },
+    });
+  }
+
+  captureMessage(message: string, level: MonitorEvent['level'] = 'info') {
+    this.pushEvent({
+      type: 'custom',
+      level,
+      payload: { message },
+    });
+  }
+
+  reportFormSubmit(payload: FormPayload) {
+    this.pushEvent({
+      type: 'form',
+      level: payload.status === 'submit_error' ? 'warning' : 'info',
+      payload,
+    });
+  }
+
+  addBreadcrumb(crumb: Omit<Breadcrumb, 'timestamp'>) {
+    this.breadcrumbs.push({ ...crumb, timestamp: Date.now() });
+    const max = this.options.maxBreadcrumbs ?? DEFAULT_MAX_BREADCRUMBS;
+    if (this.breadcrumbs.length > max) {
+      this.breadcrumbs.splice(0, this.breadcrumbs.length - max);
+    }
+  }
+
+  setUser(user: MonitorUser) {
+    this.user = user;
+  }
+
+  startReplay() {
+    this.replayEngine.start();
+  }
+
+  stopReplay() {
+    this.replayEngine.flush();
+  }
+
+  recordReplayEvent(event: Record<string, unknown>) {
+    this.replayEngine.record(event);
+  }
+
+  pushEvent(input: Pick<MonitorEvent, 'type' | 'level' | 'payload'>) {
+    const sampleRate = this.options.sampleRate ?? DEFAULT_SAMPLE_RATE;
+    if (sampleRate < 1 && Math.random() > sampleRate) {
+      return;
+    }
+
+    const event: MonitorEvent = {
+      eventId: createId('event'),
+      appId: this.options.appId,
+      type: input.type,
+      level: input.level,
+      timestamp: Date.now(),
+      sessionId: this.sessionId,
+      traceId: this.traceId,
+      release: this.options.release,
+      env: this.options.env,
+      url: window.location.href,
+      user: this.user,
+      tags: this.options.tags,
+      breadcrumbs: [...this.breadcrumbs],
+      payload: input.payload,
+    };
+
+    const nextEvent = this.options.beforeSend ? this.options.beforeSend(event) : event;
+    if (!nextEvent) {
+      return;
+    }
+
+    this.queue.push(nextEvent);
+
+    const batchSize = DEFAULT_BATCH_SIZE;
+    if (this.queue.length >= batchSize) {
+      void this.flush();
+    }
+  }
+
+  async flush() {
+    if (!this.queue.length) {
+      return;
+    }
+
+    const events = this.queue.splice(0, this.queue.length);
+    await this.transport.sendEnvelope({
+      appId: this.options.appId,
+      sentAt: Date.now(),
+      events,
+    });
+  }
+
+  private scheduleFlush() {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    this.flushTimer = window.setInterval(() => {
+      void this.flush();
+    }, DEFAULT_FLUSH_INTERVAL);
+
+    window.addEventListener('beforeunload', () => {
+      void this.flush();
+      this.replayEngine.flush();
+    });
+  }
+}
+
+export function createMonitorClient(options: InitOptions) {
+  return new MonitorClient({
+    ...options,
+    sampleRate: options.sampleRate ?? DEFAULT_SAMPLE_RATE,
+    replaySampleRate: options.replaySampleRate ?? DEFAULT_REPLAY_SAMPLE_RATE,
+  });
+}

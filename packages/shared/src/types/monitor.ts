@@ -1,0 +1,138 @@
+export type MonitorEventType =
+  | 'js_error'
+  | 'promise_error'
+  | 'resource_error'
+  | 'http'
+  | 'performance'
+  | 'route_change'
+  | 'page_view'
+  | 'user_action'
+  | 'form'
+  | 'replay_snapshot'
+  | 'replay_incremental'
+  | 'custom';
+
+export type EventLevel = 'info' | 'warning' | 'error' | 'fatal';
+
+export type MonitorUser = {
+  id?: string;
+  email?: string;
+  username?: string;
+};
+
+export type Breadcrumb = {
+  type: string;
+  category: string;
+  message: string;
+  timestamp: number;
+  data?: Record<string, unknown>;
+};
+
+export type MonitorEvent<TPayload = Record<string, unknown>> = {
+  eventId: string;
+  appId: string;
+  projectId?: string;
+  type: MonitorEventType;
+  level: EventLevel;
+  timestamp: number;
+  sessionId: string;
+  traceId: string;
+  release?: string;
+  env?: string;
+  url: string;
+  user?: MonitorUser;
+  tags?: Record<string, string>;
+  breadcrumbs?: Breadcrumb[];
+  payload: TPayload;
+};
+
+export type Envelope = {
+  appId: string;
+  sentAt: number;
+  events: MonitorEvent[];
+};
+
+export type ReplaySegment = {
+  sessionId: string;
+  segmentId: string;
+  startedAt: number;
+  endedAt: number;
+  events: Array<Record<string, unknown>>;
+};
+
+export type ProjectSummary = {
+  id: string;
+  name: string;
+  envs: string[];
+  sampleRate: number;
+  replaySampleRate: number;
+};
+
+export type OverviewMetrics = {
+  errors24h: number;
+  affectedUsers: number;
+  replaySessions: number;
+  formSuccessRate: number;
+  lcpP75: string;
+  apiFailureRate: string;
+};
+
+export type IssueSummary = {
+  id: string;
+  title: string;
+  page: string;
+  count: number;
+  level: 'P1' | 'P2' | 'P3';
+  fingerprint: string;
+  environment: string;
+  browser: string;
+  lastSeenAt: string;
+};
+
+export type ReplaySummary = {
+  id: string;
+  sessionId: string;
+  userLabel: string;
+  page: string;
+  duration: string;
+  occurredAt: string;
+  highlight: string;
+};
+
+export type FormSummary = {
+  formId: string;
+  submits: number;
+  successRate: string;
+  abandonRate: string;
+  topErrorField: string;
+};
+
+export type PersistedStore = {
+  projects: ProjectSummary[];
+  events: MonitorEvent[];
+  replays: ReplaySegment[];
+  forms: Array<
+    MonitorEvent<{
+      formId: string;
+      status: 'submit_success' | 'submit_error';
+      duration?: number;
+      fields?: string[];
+    }>
+  >;
+};
+
+export type InitOptions = {
+  dsn: string;
+  appId: string;
+  env: string;
+  release?: string;
+  sampleRate?: number;
+  replaySampleRate?: number;
+  maxBreadcrumbs?: number;
+  user?: MonitorUser;
+  tags?: Record<string, string>;
+  beforeSend?: (event: MonitorEvent) => MonitorEvent | null;
+  beforeReplaySend?: (segment: ReplaySegment) => ReplaySegment | null;
+  maskSelector?: string;
+  blockSelector?: string;
+};

@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "baseUrl": ".",
+    "paths": {
+      "@monitor/shared": ["packages/shared/src/index.ts"],
+      "@monitor/shared/*": ["packages/shared/src/*"],
+      "@monitor/replay-engine": ["packages/replay-engine/src/index.ts"],
+      "@monitor/replay-engine/*": ["packages/replay-engine/src/*"],
+      "@monitor/ui-kit": ["packages/ui-kit/src/index.ts"],
+      "@monitor/ui-kit/*": ["packages/ui-kit/src/*"]
+    }
+  }
+}

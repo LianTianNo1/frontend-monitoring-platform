@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/appshell.tsx","./src/hooks/useapiquery.ts","./src/lib/api.ts","./src/pages/dashboardpage.tsx","./src/pages/formspage.tsx","./src/pages/issuespage.tsx","./src/pages/replayspage.tsx"],"version":"5.9.3"}

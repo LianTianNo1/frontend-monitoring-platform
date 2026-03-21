@@ -1,0 +1,14 @@
+{
+  "name": "frontend-monitoring-platform",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.8.1",
+  "scripts": {
+    "dev:admin": "pnpm --filter admin dev",
+    "dev:api": "pnpm --filter ingest-api start:dev",
+    "dev:demo": "pnpm --filter demo-web dev",
+    "dev:worker": "pnpm --filter processing-worker start:dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint"
+  }
+}

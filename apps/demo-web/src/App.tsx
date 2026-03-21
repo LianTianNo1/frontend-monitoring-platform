@@ -1,0 +1,120 @@
+import { useEffect, useMemo, useState } from 'react';
+import { monitor } from '@monitor/web-sdk';
+
+export default function App() {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [status, setStatus] = useState('等待触发监控事件');
+
+  useEffect(() => {
+    monitor.init({
+      dsn: 'http://localhost:3001',
+      appId: 'demo-web',
+      env: 'dev',
+      release: '2026.03.21-demo',
+      sampleRate: 1,
+      replaySampleRate: 1,
+      user: {
+        id: 'demo-user-1',
+        email: 'demo@example.com',
+      },
+    });
+  }, []);
+
+  const fieldList = useMemo(() => ['name', 'email'], []);
+
+  async function triggerFetchSuccess() {
+    setStatus('触发成功请求中...');
+    await fetch('http://localhost:3001/api/projects');
+    setStatus('已触发成功请求，稍后到后台查看 API 与 breadcrumb');
+  }
+
+  async function triggerFetchFailure() {
+    setStatus('触发失败请求中...');
+    try {
+      await fetch('http://localhost:3001/api/not-found');
+      throw new Error('接口返回了非预期结果');
+    } catch (error) {
+      monitor.captureException(error, { scene: 'manual-fetch-failure' });
+      setStatus('已触发失败请求和异常上报');
+    }
+  }
+
+  function triggerError() {
+    setStatus('正在上报手动异常...');
+    try {
+      throw new Error('Demo button crash for monitoring');
+    } catch (error) {
+      monitor.captureException(error, { scene: 'manual-button-crash' });
+      setStatus('已上报手动异常');
+    }
+  }
+
+  function submitForm(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const isValid = name.trim().length >= 2 && email.includes('@');
+      monitor.reportFormSubmit({
+        formId: 'lead-form',
+        status: isValid ? 'submit_success' : 'submit_error',
+        duration: 1200,
+        fields: fieldList,
+      });
+      void monitor.flush();
+
+      if (!isValid) {
+        monitor.captureMessage('form validation failed');
+        void monitor.flush();
+        setStatus('表单校验失败，已上报 form 事件');
+        return;
+      }
+
+    setStatus('表单提交成功，已上报 form 事件');
+  }
+
+  function flushReplay() {
+    monitor.stopReplay();
+    monitor.startReplay();
+    void monitor.flush();
+    setStatus('已主动刷新回放分片');
+  }
+
+  return (
+    <div className="demo-page">
+      <section className="hero-card">
+        <p className="eyebrow">SDK Demo</p>
+        <h1>前端监控闭环演示站</h1>
+        <p className="lead">
+          在这里触发错误、接口请求、表单提交和回放事件，然后去管理后台看数据是否实时出现。
+        </p>
+        <div className="status-chip">{status}</div>
+      </section>
+
+      <section className="action-grid">
+        <button onClick={triggerError}>触发 JS Error</button>
+        <button onClick={() => void triggerFetchSuccess()}>触发成功请求</button>
+        <button onClick={() => void triggerFetchFailure()}>触发失败请求</button>
+        <button onClick={flushReplay}>刷新 Replay 分片</button>
+      </section>
+
+      <section className="form-card">
+        <div>
+          <p className="eyebrow">Lead Form</p>
+          <h2>模拟表单提交</h2>
+        </div>
+
+        <form onSubmit={submitForm}>
+          <label>
+            姓名
+            <input value={name} onChange={(event) => setName(event.target.value)} placeholder="至少 2 个字符" />
+          </label>
+          <label>
+            邮箱
+            <input value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" />
+          </label>
+          <button type="submit">提交表单</button>
+        </form>
+      </section>
+    </div>
+  );
+}
