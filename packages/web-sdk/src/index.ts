@@ -50,6 +50,8 @@ export function stopReplay() {
   currentClient.stopReplay();
 }
 
+export { createReactErrorBoundaryProps, createReactErrorHandler } from './integrations/react-error-boundary';
+
 export const monitor = {
   init,
   captureException,

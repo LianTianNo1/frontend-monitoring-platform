@@ -8,3 +8,14 @@ export function createReactErrorHandler(componentStack?: string) {
     });
   };
 }
+
+export function createReactErrorBoundaryProps() {
+  return {
+    onError(error: Error, info: { componentStack: string }) {
+      captureException(error, {
+        source: 'react-error-boundary',
+        componentStack: info.componentStack,
+      });
+    },
+  };
+}

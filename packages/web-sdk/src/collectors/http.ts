@@ -12,6 +12,26 @@ function resolveRequestUrl(input: RequestInfo | URL) {
   return input.url;
 }
 
+function classifyHttpResult(status: number, error?: unknown) {
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return 'aborted';
+  }
+
+  if (status === 0) {
+    return 'network_error';
+  }
+
+  if (status >= 500) {
+    return 'server_error';
+  }
+
+  if (status >= 400) {
+    return 'client_error';
+  }
+
+  return 'success';
+}
+
 export function registerHttpCollector(client: MonitorClient) {
   if (typeof window.fetch !== 'function') {
     return;
@@ -36,9 +56,11 @@ export function registerHttpCollector(client: MonitorClient) {
         level: response.ok ? 'info' : 'warning',
         payload: {
           url,
+          method: args[1]?.method ?? 'GET',
           status: response.status,
           duration: Date.now() - startedAt,
           ok: response.ok,
+          result: classifyHttpResult(response.status),
         },
       });
       client.recordReplayEvent({
@@ -53,6 +75,7 @@ export function registerHttpCollector(client: MonitorClient) {
         source: 'fetch',
         url,
         duration: Date.now() - startedAt,
+        result: classifyHttpResult(0, error),
       });
       throw error;
     }
@@ -87,6 +110,7 @@ export function registerHttpCollector(client: MonitorClient) {
             method: String(Reflect.get(this, '__monitor_method__') ?? 'GET'),
             status: this.status,
             duration: Date.now() - startedAt,
+            result: classifyHttpResult(this.status),
           },
         });
         client.recordReplayEvent({

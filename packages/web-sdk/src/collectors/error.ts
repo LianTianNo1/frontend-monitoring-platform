@@ -12,20 +12,28 @@ export function registerErrorCollector(client: MonitorClient) {
       return;
     }
 
+    const target = event.target;
+    const resourceUrl =
+      target instanceof HTMLImageElement
+        ? target.currentSrc || target.src
+        : target instanceof HTMLScriptElement
+          ? target.src
+          : target instanceof HTMLLinkElement
+            ? target.href
+            : target instanceof HTMLSourceElement
+              ? target.src
+              : target instanceof HTMLMediaElement
+                ? target.currentSrc || target.src
+                : undefined;
+
     client.pushEvent({
       type: 'resource_error',
       level: 'warning',
       payload: {
         source: 'resource',
-        tagName: (event.target as HTMLElement | null)?.tagName,
-        currentSrc:
-          event.target instanceof HTMLImageElement
-            ? event.target.currentSrc || event.target.src
-            : event.target instanceof HTMLScriptElement
-              ? event.target.src
-              : event.target instanceof HTMLLinkElement
-                ? event.target.href
-              : undefined,
+        tagName: (target as HTMLElement | null)?.tagName,
+        currentSrc: resourceUrl,
+        outerHTML: target instanceof HTMLElement ? target.outerHTML.slice(0, 240) : undefined,
       },
     });
   }, true);
