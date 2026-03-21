@@ -5,11 +5,13 @@ export type MonitorEventType =
   | 'http'
   | 'xhr'
   | 'performance'
+  | 'web_vital'
   | 'route_change'
   | 'page_view'
   | 'user_action'
   | 'form'
   | 'form_field'
+  | 'react_error'
   | 'replay_snapshot'
   | 'replay_incremental'
   | 'custom';

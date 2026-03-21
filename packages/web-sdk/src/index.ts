@@ -21,6 +21,10 @@ export function captureMessage(message: string) {
   currentClient.captureMessage(message);
 }
 
+export function captureReactError(error: unknown, componentStack?: string) {
+  currentClient.captureReactError(error, componentStack);
+}
+
 export function flush() {
   return currentClient.flush();
 }
@@ -50,6 +54,7 @@ export const monitor = {
   init,
   captureException,
   captureMessage,
+  captureReactError,
   flush,
   setUser,
   reportFormSubmit,

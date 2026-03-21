@@ -37,6 +37,7 @@ export class MonitorClient {
   private user?: MonitorUser;
   private readonly replayEngine;
   private readonly anonymousId: string;
+  private readonly formActivity = new Map<string, number>();
 
   constructor(private readonly options: InitOptions) {
     this.transport = new Transport({ dsn: options.dsn });
@@ -104,6 +105,27 @@ export class MonitorClient {
     });
   }
 
+  reportFormLifecycle(payload: Record<string, unknown>, level: MonitorEvent['level'] = 'info') {
+    this.pushEvent({
+      type: 'form_field',
+      level,
+      payload,
+    });
+  }
+
+  captureReactError(error: unknown, componentStack?: string) {
+    const normalizedError = error instanceof Error ? error : new Error(String(error));
+    this.pushEvent({
+      type: 'react_error',
+      level: 'error',
+      payload: {
+        message: normalizedError.message,
+        stack: normalizedError.stack,
+        componentStack,
+      },
+    });
+  }
+
   addBreadcrumb(crumb: Omit<Breadcrumb, 'timestamp'>) {
     this.breadcrumbs.push({ ...crumb, timestamp: Date.now() });
     const max = this.options.maxBreadcrumbs ?? DEFAULT_MAX_BREADCRUMBS;
@@ -152,6 +174,15 @@ export class MonitorClient {
       tags: {
         ...this.options.tags,
         browserUserAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+        browserLanguage: typeof navigator !== 'undefined' ? navigator.language : '',
+        screenResolution:
+          typeof screen !== 'undefined' ? `${screen.width}x${screen.height}` : '',
+        viewport:
+          typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : '',
+        networkType:
+          typeof navigator !== 'undefined' && 'connection' in navigator
+            ? String((navigator as Navigator & { connection?: { effectiveType?: string } }).connection?.effectiveType ?? '')
+            : '',
         ...(this.options.sourceMap?.release ? { sourceMapRelease: this.options.sourceMap.release } : {}),
         ...(this.options.sourceMap?.dist ? { sourceMapDist: this.options.sourceMap.dist } : {}),
       },
@@ -170,6 +201,14 @@ export class MonitorClient {
     if (this.queue.length >= batchSize) {
       void this.flush();
     }
+  }
+
+  markFormStarted(formId: string) {
+    this.formActivity.set(formId, Date.now());
+  }
+
+  getFormStartedAt(formId: string) {
+    return this.formActivity.get(formId);
   }
 
   async flush() {

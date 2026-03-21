@@ -23,6 +23,8 @@ export function registerErrorCollector(client: MonitorClient) {
             ? event.target.currentSrc || event.target.src
             : event.target instanceof HTMLScriptElement
               ? event.target.src
+              : event.target instanceof HTMLLinkElement
+                ? event.target.href
               : undefined,
       },
     });
