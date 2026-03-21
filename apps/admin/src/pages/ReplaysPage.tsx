@@ -64,12 +64,15 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
     return null;
   }
 
-  const snapshotEvent = [...detail.events.slice(0, cursor + 1)]
+  const snapshotIndex = [...detail.events.slice(0, cursor + 1)]
+    .map((event, index) => ({ event, index }))
     .reverse()
-    .find((event) => event.type === 'dom_snapshot');
-  if (!snapshotEvent) {
+    .find((item) => item.event.type === 'dom_snapshot');
+  if (!snapshotIndex) {
     return null;
   }
+
+  const snapshotEvent = snapshotIndex.event;
 
   const root = snapshotEvent.payload.node as SerializedNode | undefined;
   const snapshotHref = String(snapshotEvent.payload.href ?? '');
@@ -105,7 +108,7 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
     baseEl.setAttribute('href', snapshotHref);
   }
 
-  detail.events.slice(0, cursor + 1).forEach((event) => {
+  detail.events.slice(snapshotIndex.index + 1, cursor + 1).forEach((event) => {
     const payload = event.payload;
 
     if (event.type === 'mutation') {
@@ -277,7 +280,9 @@ export function ReplaysPage() {
   const [zoom, setZoom] = useState(1);
   const [targetBox, setTargetBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const [pointerTrail, setPointerTrail] = useState<Array<{ x: number; y: number }>>([]);
+  const [iframeScale, setIframeScale] = useState(1);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const currentEvent = useMemo(() => detail.data?.events[cursor] ?? null, [detail.data, cursor]);
   const viewState = useMemo(
     () => (detail.data ? deriveViewState(detail.data.events, cursor) : null),
@@ -396,6 +401,23 @@ export function ReplaysPage() {
     }
   }, [viewState, currentEvent]);
 
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !viewState?.viewport.width || !viewState.viewport.height) {
+      setIframeScale(1);
+      return;
+    }
+
+    const availableWidth = stage.clientWidth - 16;
+    const availableHeight = 480;
+    const scale = Math.min(
+      1,
+      availableWidth / Math.max(1, viewState.viewport.width),
+      availableHeight / Math.max(1, viewState.viewport.height),
+    );
+    setIframeScale(scale);
+  }, [viewState]);
+
   return (
     <SectionCard
       title="Session Replay"
@@ -436,8 +458,18 @@ export function ReplaysPage() {
                         <p className="browser-label">
                           DOM Snapshot {viewState.viewport.width > 0 ? `${viewState.viewport.width}x${viewState.viewport.height}` : ''}
                         </p>
-                        <div className="dom-preview-stage">
-                          <iframe className="dom-preview-frame" ref={iframeRef} title="Replay DOM Preview" />
+                        <div className="dom-preview-stage" ref={stageRef}>
+                          <iframe
+                            className="dom-preview-frame"
+                            ref={iframeRef}
+                            style={{
+                              width: `${Math.max(320, viewState.viewport.width || 1280)}px`,
+                              height: `${Math.max(240, viewState.viewport.height || 720)}px`,
+                              transform: `scale(${iframeScale})`,
+                              transformOrigin: 'top left',
+                            }}
+                            title="Replay DOM Preview"
+                          />
                           {pointerTrail.map((point, index) => (
                             <div
                               className="pointer-trail-dot"
