@@ -159,12 +159,17 @@ export function createReplayEngine(options: ReplayEngineOptions) {
   let observer: MutationObserver | null = null;
   let cleanupFns: Array<() => void> = [];
   let state = createNodeState();
+  let deferredSnapshotTimer: number | null = null;
 
   function teardown() {
     observer?.disconnect();
     observer = null;
     cleanupFns.forEach((cleanup) => cleanup());
     cleanupFns = [];
+    if (deferredSnapshotTimer) {
+      window.clearTimeout(deferredSnapshotTimer);
+      deferredSnapshotTimer = null;
+    }
   }
 
   function recordMutation(records: MutationRecord[]) {
@@ -232,6 +237,9 @@ export function createReplayEngine(options: ReplayEngineOptions) {
       state = createNodeState();
       startedAt = Date.now();
       events = [createFullSnapshot(state)];
+      deferredSnapshotTimer = window.setTimeout(() => {
+        events.push(createFullSnapshot(state));
+      }, 300);
 
       Array.from(document.styleSheets).forEach((sheet, index) => {
         try {
@@ -357,17 +365,6 @@ export function createReplayEngine(options: ReplayEngineOptions) {
       cleanupFns.push(() => document.removeEventListener('input', onInput, true));
     },
     record(event: Record<string, unknown>) {
-      events.push({
-        type: 'incremental_snapshot',
-        timestamp: Date.now(),
-        data: {
-          source: 'mutation',
-          adds: [],
-          removes: [],
-          texts: [],
-          attributes: [],
-        },
-      });
       events.push(event as unknown as ReplayEvent);
     },
     flush() {

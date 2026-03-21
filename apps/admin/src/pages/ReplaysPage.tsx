@@ -70,6 +70,7 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
   }
 
   const root = snapshotEvent.payload.node as SerializedNode | undefined;
+  const snapshotHref = String(snapshotEvent.payload.href ?? '');
   if (!root) {
     return null;
   }
@@ -91,6 +92,15 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
     if (built instanceof HTMLHtmlElement) {
       doc.replaceChild(built, doc.documentElement);
     }
+  }
+
+  if (snapshotHref) {
+    let baseEl = doc.querySelector('base');
+    if (!baseEl) {
+      baseEl = doc.createElement('base');
+      doc.head.prepend(baseEl);
+    }
+    baseEl.setAttribute('href', snapshotHref);
   }
 
   detail.events.slice(0, cursor + 1).forEach((event) => {

@@ -708,12 +708,14 @@ a {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.8fr);
   gap: 16px;
+  height: calc(100vh - 210px);
 }
 
 .replay-screen {
   min-height: 340px;
+  max-height: calc(100vh - 210px);
+  overflow: auto;
   display: grid;
-  place-items: center;
   background:
     radial-gradient(circle at top, rgba(126, 217, 255, 0.12), transparent 34%),
     rgba(7, 17, 25, 0.82);
@@ -722,6 +724,9 @@ a {
 .timeline {
   display: grid;
   gap: 12px;
+  max-height: calc(100vh - 210px);
+  overflow: auto;
+  padding-right: 6px;
 }
 
 .timeline > div {
