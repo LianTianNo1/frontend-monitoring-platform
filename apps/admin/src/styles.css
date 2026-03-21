@@ -1,10 +1,18 @@
 :root {
-  font-family: "Segoe UI", "PingFang SC", sans-serif;
+  font-family: "IBM Plex Sans", "PingFang SC", sans-serif;
   color: #eff5f8;
+  --panel: rgba(10, 20, 30, 0.88);
+  --panel-soft: rgba(255, 255, 255, 0.03);
+  --panel-border: rgba(148, 215, 255, 0.08);
+  --text-soft: rgba(239, 245, 248, 0.68);
+  --text-dim: rgba(239, 245, 248, 0.52);
+  --teal: #86e8ff;
+  --mint: #67d6b3;
+  --amber: #ffb866;
   background:
-    radial-gradient(circle at top left, rgba(52, 124, 169, 0.35), transparent 28%),
-    radial-gradient(circle at bottom right, rgba(49, 151, 116, 0.25), transparent 22%),
-    #08131b;
+    radial-gradient(circle at top left, rgba(80, 157, 208, 0.24), transparent 28%),
+    radial-gradient(circle at bottom right, rgba(80, 191, 141, 0.12), transparent 20%),
+    linear-gradient(180deg, #07121a 0%, #09161f 100%);
 }
 
 * {
@@ -24,18 +32,18 @@ a {
 
 .shell {
   display: grid;
-  grid-template-columns: 320px 1fr;
+  grid-template-columns: 300px 1fr;
   min-height: 100vh;
 }
 
 .sidebar {
-  padding: 32px 24px;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(6, 16, 24, 0.78);
-  backdrop-filter: blur(16px);
+  padding: 36px 24px;
+  border-right: 1px solid var(--panel-border);
+  background: linear-gradient(180deg, rgba(6, 16, 24, 0.95), rgba(7, 14, 22, 0.78));
+  backdrop-filter: blur(18px);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 28px;
 }
 
 .sidebar h1,
@@ -47,9 +55,10 @@ a {
 .eyebrow {
   margin: 0 0 8px;
   text-transform: uppercase;
-  letter-spacing: 0.16em;
-  color: #7ed9ff;
-  font-size: 12px;
+  letter-spacing: 0.22em;
+  color: var(--teal);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .muted,
@@ -70,15 +79,17 @@ a {
 }
 
 .nav-link {
-  padding: 12px 14px;
-  border-radius: 14px;
+  padding: 14px 16px;
+  border-radius: 18px;
   color: rgba(239, 245, 248, 0.75);
   transition: 160ms ease;
+  border: 1px solid transparent;
 }
 
 .nav-link:hover,
 .nav-link-active {
-  background: rgba(126, 217, 255, 0.12);
+  background: linear-gradient(135deg, rgba(134, 232, 255, 0.12), rgba(103, 214, 179, 0.08));
+  border-color: rgba(134, 232, 255, 0.12);
   color: #fff;
 }
 
@@ -89,13 +100,13 @@ a {
 .replay-screen,
 .timeline > div {
   border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(9, 20, 29, 0.78);
-  border-radius: 24px;
-  box-shadow: 0 18px 40px rgba(2, 8, 12, 0.24);
+  background: linear-gradient(180deg, rgba(9, 20, 29, 0.86), rgba(8, 18, 27, 0.74));
+  border-radius: 28px;
+  box-shadow: 0 18px 40px rgba(2, 8, 12, 0.16);
 }
 
 .metric-card {
-  padding: 20px;
+  padding: 24px;
 }
 
 .metric-top,
@@ -114,8 +125,9 @@ a {
 
 .metric-card strong {
   display: block;
-  margin: 16px 0 6px;
-  font-size: 34px;
+  margin: 14px 0 4px;
+  font-size: 40px;
+  letter-spacing: -0.04em;
 }
 
 .metric-dot,
@@ -127,7 +139,7 @@ a {
 }
 
 .section-card {
-  padding: 22px;
+  padding: 24px;
 }
 
 .section-header {
@@ -149,22 +161,23 @@ a {
 
 .badge {
   display: inline-flex;
-  padding: 4px 8px;
+  padding: 6px 10px;
   border-radius: 999px;
-  background: rgba(126, 217, 255, 0.12);
-  color: #7ed9ff;
-  font-size: 12px;
+  background: rgba(134, 232, 255, 0.12);
+  color: var(--teal);
+  font-size: 11px;
+  letter-spacing: 0.08em;
 }
 
 .content {
-  padding: 32px;
+  padding: 40px 36px;
 }
 
 .header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 24px;
+  margin-bottom: 28px;
 }
 
 .header-meta {
@@ -173,9 +186,10 @@ a {
 }
 
 .header-meta div {
-  padding: 12px 16px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.04);
+  padding: 14px 18px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.02));
+  border: 1px solid var(--panel-border);
 }
 
 .header-meta span {
@@ -324,7 +338,52 @@ a {
 .filter-bar select,
 .filter-bar input,
 .issue-actions button {
-  padding: 12px 14px;
+  padding: 12px 16px;
+  background: var(--panel-soft);
+  border: 1px solid var(--panel-border);
+  color: #eff5f8;
+  border-radius: 18px;
+}
+
+.echart-shell {
+  width: 100%;
+}
+
+.dashboard-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.issue-highlight-list {
+  display: grid;
+  gap: 12px;
+}
+
+.issue-highlight-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.issue-highlight-item h4,
+.issue-highlight-item p {
+  margin: 0;
+}
+
+.issue-highlight-item p {
+  margin-top: 6px;
+  color: var(--text-soft);
+}
+
+.issue-highlight-item strong {
+  font-size: 28px;
+  color: var(--amber);
 }
 
 .issue-actions {

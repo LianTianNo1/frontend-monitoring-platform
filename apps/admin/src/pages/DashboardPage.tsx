@@ -1,5 +1,8 @@
 import { MetricCard, SectionCard } from '@monitor/ui-kit';
 import { useMemo, useState } from 'react';
+import * as echarts from 'echarts';
+import type { EChartsOption } from 'echarts';
+import { EChart } from '../components/EChart';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
 import { fetchIssues, fetchOverview } from '../lib/api';
 
@@ -35,10 +38,94 @@ export function DashboardPage() {
     : [];
 
   const trendRows = overview?.stabilityTrend ?? [];
-  const maxTrendValue = Math.max(
-    1,
-    ...trendRows.map((item) => item.errorCount + item.performanceCount + item.timeoutCount),
-  );
+  const trendOption = useMemo<EChartsOption>(() => ({
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: 'rgba(7, 17, 25, 0.92)',
+      borderColor: 'rgba(140, 222, 255, 0.18)',
+      textStyle: { color: '#eff5f8' },
+    },
+    legend: {
+      top: 0,
+      textStyle: { color: 'rgba(239,245,248,0.72)' },
+      data: ['错误事件', '性能异常', '请求超时'],
+    },
+    grid: { left: 8, right: 12, top: 48, bottom: 8, containLabel: true },
+    xAxis: {
+      type: 'category' as const,
+      data: trendRows.map((item) => item.date),
+      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.08)' } },
+      axisLabel: { color: 'rgba(239,245,248,0.58)' },
+    },
+    yAxis: {
+      type: 'value' as const,
+      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
+      axisLabel: { color: 'rgba(239,245,248,0.52)' },
+    },
+    series: [
+      {
+        name: '错误事件',
+        type: 'line' as const,
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 8,
+        itemStyle: { color: '#84ddff' },
+        lineStyle: { width: 3, color: '#84ddff' },
+        areaStyle: { color: 'rgba(132,221,255,0.14)' },
+        data: trendRows.map((item) => item.errorCount),
+      },
+      {
+        name: '性能异常',
+        type: 'line' as const,
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 6,
+        itemStyle: { color: '#5ce3b2' },
+        lineStyle: { width: 2, color: '#5ce3b2' },
+        data: trendRows.map((item) => item.performanceCount),
+      },
+      {
+        name: '请求超时',
+        type: 'bar' as const,
+        barWidth: 18,
+        itemStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: '#ffd28a' },
+            { offset: 1, color: '#ff9f5a' },
+          ]),
+          borderRadius: [8, 8, 0, 0],
+        },
+        data: trendRows.map((item) => item.timeoutCount),
+      },
+    ],
+  }), [trendRows]);
+
+  const issueBarOption = useMemo<EChartsOption>(() => ({
+    grid: { left: 0, right: 0, top: 12, bottom: 0, containLabel: true },
+    xAxis: {
+      type: 'value' as const,
+      axisLabel: { color: 'rgba(239,245,248,0.52)' },
+      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
+    },
+    yAxis: {
+      type: 'category' as const,
+      data: (issues ?? []).slice(0, 5).map((item) => item.title.slice(0, 16)),
+      axisLabel: { color: 'rgba(239,245,248,0.7)' },
+      axisLine: { show: false },
+      axisTick: { show: false },
+    },
+    series: [
+      {
+        type: 'bar' as const,
+        barWidth: 14,
+        itemStyle: {
+          color: '#ff9f5a',
+          borderRadius: [0, 10, 10, 0],
+        },
+        data: (issues ?? []).slice(0, 5).map((item) => item.count),
+      },
+    ],
+  }), [issues]);
 
   return (
     <div className="page-grid">
@@ -76,29 +163,7 @@ export function DashboardPage() {
         subtitle="最近 7 天错误与性能总览"
         accent="linear-gradient(135deg, #103d5c, #2a6f8f)"
       >
-        <div className="chart-placeholder">
-          <div className="bars">
-            {trendRows.map((item) => (
-              <span
-                key={item.date}
-                title={`${item.date} 错误:${item.errorCount} 性能:${item.performanceCount} 超时:${item.timeoutCount}`}
-                style={{
-                  height: `${Math.max(8, ((item.errorCount + item.performanceCount + item.timeoutCount) / maxTrendValue) * 100)}%`,
-                }}
-              />
-            ))}
-          </div>
-          <div className="date-row">
-            {trendRows.map((item) => (
-              <span key={item.date}>{item.date}</span>
-            ))}
-          </div>
-          <div className="legend-row">
-            <span>错误事件</span>
-            <span>性能异常</span>
-            <span>请求超时</span>
-          </div>
-        </div>
+        <EChart height={340} option={trendOption} />
       </SectionCard>
 
       <SectionCard
@@ -106,31 +171,22 @@ export function DashboardPage() {
         subtitle="按影响用户与频次排序"
         accent="linear-gradient(135deg, #5c3410, #a8672f)"
       >
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>错误</th>
-              <th>页面</th>
-              <th>频次</th>
-              <th>等级</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(issues ?? []).slice(0, 3).map((issue) => (
-              <tr key={issue.id}>
-                <td>{issue.title}</td>
-                <td>{issue.page}</td>
-                <td>{issue.count} 次</td>
-                <td>{issue.level}</td>
-              </tr>
+        <div className="dashboard-split">
+          <div>
+            <EChart height={280} option={issueBarOption} />
+          </div>
+          <div className="issue-highlight-list">
+            {(issues ?? []).slice(0, 4).map((issue) => (
+              <article className="issue-highlight-item" key={issue.id}>
+                <div>
+                  <h4>{issue.title}</h4>
+                  <p>{issue.page} / {issue.environment} / {issue.lastSeenAt}</p>
+                </div>
+                <strong>{issue.count}</strong>
+              </article>
             ))}
-            {!issues?.length ? (
-              <tr>
-                <td colSpan={4}>暂无 Issue 数据</td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
+          </div>
+        </div>
       </SectionCard>
 
       <SectionCard
