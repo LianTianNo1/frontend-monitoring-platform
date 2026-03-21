@@ -116,6 +116,7 @@ export type ReplayDetail = ReplaySummary & {
     timestamp: number;
     type: string;
     label: string;
+    payload: Record<string, unknown>;
   }>;
 };
 
@@ -137,6 +138,7 @@ export type EventListItem = {
   env: string | null;
   url: string;
   occurredAt: string;
+  timestamp: number;
   payloadPreview: string;
 };
 
@@ -190,6 +192,7 @@ export type IssueDetail = IssueSummary & {
   replayAnchors: Array<{
     label: string;
     occurredAt: string;
+    timestamp: number;
     type: string;
   }>;
 };

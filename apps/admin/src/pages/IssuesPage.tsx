@@ -137,11 +137,16 @@ export function IssuesPage() {
               <h4>回放时间锚点</h4>
               <div className="timeline-anchor-list">
                 {detail.data.replayAnchors.map((anchor, index) => (
-                  <div className="timeline-anchor" key={`${anchor.occurredAt}-${index}`}>
+                  <button
+                    className="timeline-anchor clickable-card"
+                    key={`${anchor.occurredAt}-${index}`}
+                    onClick={() => detail.data?.replay && navigate(`/replays?replayId=${detail.data.replay.id}&at=${anchor.timestamp}`)}
+                    type="button"
+                  >
                     <strong>{anchor.occurredAt}</strong>
                     <span>{anchor.type}</span>
                     <p>{anchor.label}</p>
-                  </div>
+                  </button>
                 ))}
               </div>
               <h4>反解堆栈</h4>

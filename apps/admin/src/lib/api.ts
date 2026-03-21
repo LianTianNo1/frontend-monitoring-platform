@@ -49,7 +49,7 @@ export function fetchIssues(filters?: MonitorQueryFilters) {
 }
 
 export function fetchIssueDetail(id: string) {
-  return request<IssueDetail>(`/issues/${id}`);
+  return request<IssueDetail>(`/issues/${encodeURIComponent(id)}`);
 }
 
 export function fetchReplays() {
@@ -57,7 +57,7 @@ export function fetchReplays() {
 }
 
 export function fetchReplayDetail(id: string) {
-  return request<ReplayDetail>(`/replays/${id}`);
+  return request<ReplayDetail>(`/replays/${encodeURIComponent(id)}`);
 }
 
 export function fetchForms() {
@@ -69,11 +69,11 @@ export function fetchEvents() {
 }
 
 export function fetchEventDetail(id: string) {
-  return request<EventDetail>(`/events/${id}`);
+  return request<EventDetail>(`/events/${encodeURIComponent(id)}`);
 }
 
 export function updateIssue(id: string, input: { status?: 'open' | 'resolved' | 'ignored'; assignee?: string | null }) {
-  return fetch(`${API_BASE_URL}/issues/${id}`, {
+  return fetch(`${API_BASE_URL}/issues/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),

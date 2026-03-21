@@ -1,5 +1,5 @@
 import { SectionCard } from '@monitor/ui-kit';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
 import { fetchReplayDetail, fetchReplays } from '../lib/api';
@@ -7,6 +7,7 @@ import { fetchReplayDetail, fetchReplays } from '../lib/api';
 export function ReplaysPage() {
   const [searchParams] = useSearchParams();
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('replayId'));
+  const targetTimestamp = Number(searchParams.get('at') ?? 0);
   const { data: replays, loading, error } = usePollingApiQuery(fetchReplays);
   const detail = usePollingApiQuery(
     () => (selectedId ? fetchReplayDetail(selectedId) : Promise.resolve(null)),
@@ -15,6 +16,25 @@ export function ReplaysPage() {
   );
   const [cursor, setCursor] = useState(0);
   const currentEvent = useMemo(() => detail.data?.events[cursor] ?? null, [detail.data, cursor]);
+
+  useEffect(() => {
+    if (!detail.data?.events.length || !targetTimestamp) {
+      return;
+    }
+
+    let bestIndex = 0;
+    let bestDistance = Number.POSITIVE_INFINITY;
+
+    detail.data.events.forEach((event, index) => {
+      const distance = Math.abs(event.timestamp - targetTimestamp);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestIndex = index;
+      }
+    });
+
+    setCursor(bestIndex);
+  }, [detail.data, targetTimestamp]);
 
   return (
     <SectionCard
@@ -28,7 +48,10 @@ export function ReplaysPage() {
             <div className="player-shell">
               <strong>{detail.data.page}</strong>
               <p>{currentEvent ? `${new Date(currentEvent.timestamp).toLocaleTimeString()} / ${currentEvent.type}` : '暂无事件'}</p>
-              <div className="player-event">{currentEvent?.label ?? '请选择回放'}</div>
+              <div className="player-event">
+                <div className="player-event-title">{currentEvent?.label ?? '请选择回放'}</div>
+                <pre>{currentEvent ? JSON.stringify(currentEvent.payload, null, 2) : '暂无事件 payload'}</pre>
+              </div>
               <input
                 max={Math.max(0, (detail.data.events.length ?? 1) - 1)}
                 min={0}
@@ -54,6 +77,22 @@ export function ReplaysPage() {
             </div>
           ))}
           {!loading && !error && !replays?.length ? <p className="status-message">暂无 Replay 数据。</p> : null}
+          {detail.data?.events?.length ? (
+            <div className="event-stream-list">
+              {detail.data.events.map((event, index) => (
+                <button
+                  className={index === cursor ? 'event-stream-item event-stream-item-active' : 'event-stream-item'}
+                  key={`${event.timestamp}-${index}`}
+                  onClick={() => setCursor(index)}
+                  type="button"
+                >
+                  <strong>{new Date(event.timestamp).toLocaleTimeString()}</strong>
+                  <span>{event.type}</span>
+                  <p>{event.label}</p>
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       </div>
     </SectionCard>

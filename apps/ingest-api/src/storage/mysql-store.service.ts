@@ -405,6 +405,7 @@ export class MysqlStoreService implements OnModuleInit {
       .map((event) => ({
         label: event.payloadPreview,
         occurredAt: event.occurredAt,
+        timestamp: event.timestamp,
         type: event.type,
       }));
     const sourceSnippet = await this.buildSourceSnippet({
@@ -510,6 +511,7 @@ export class MysqlStoreService implements OnModuleInit {
         timestamp: Number(event.timestamp ?? new Date(row.started_at).getTime() + index * 1000),
         type: String(event.type ?? 'replay'),
         label: JSON.stringify(event).slice(0, 120),
+        payload: event,
       })),
     };
   }
@@ -585,6 +587,7 @@ export class MysqlStoreService implements OnModuleInit {
         env: row.env_name,
         url: row.url,
         occurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+        timestamp: new Date(row.timestamp).getTime(),
         payloadPreview,
       };
     });
@@ -614,6 +617,7 @@ export class MysqlStoreService implements OnModuleInit {
       env: row.env_name,
       url: row.url,
       occurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+      timestamp: new Date(row.timestamp).getTime(),
       payloadPreview: JSON.stringify(payload).slice(0, 180),
       traceId: row.trace_id,
       user: parseJsonValue(row.user_json, null),
@@ -809,6 +813,7 @@ export class MysqlStoreService implements OnModuleInit {
         env: row.env_name,
         url: row.url,
         occurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+        timestamp: new Date(row.timestamp).getTime(),
         payloadPreview: JSON.stringify(payload).slice(0, 180),
       };
     });
