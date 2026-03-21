@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Envelope, ReplaySegment } from '@monitor/shared';
+import type { Envelope, MonitorQueryFilters, ReplaySegment } from '@monitor/shared';
 import { MysqlStoreService } from '../storage/mysql-store.service';
 
 @Injectable()
@@ -25,7 +25,7 @@ export class IngestService {
     };
   }
 
-  getOverview() {
-    return this.mysqlStoreService.getOverview();
+  getOverview(filters: MonitorQueryFilters) {
+    return this.mysqlStoreService.getOverviewWithFilters(filters);
   }
 }

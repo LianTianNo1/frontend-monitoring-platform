@@ -8,4 +8,8 @@ export class ReplaysService {
   list() {
     return this.mysqlStoreService.getReplays();
   }
+
+  detail(id: string) {
+    return this.mysqlStoreService.getReplayDetail(id);
+  }
 }

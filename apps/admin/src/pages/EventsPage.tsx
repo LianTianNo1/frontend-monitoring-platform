@@ -9,6 +9,7 @@ export function EventsPage() {
   const detail = usePollingApiQuery(
     () => (selectedId ? fetchEventDetail(selectedId) : Promise.resolve(null)),
     3000,
+    [selectedId],
   );
 
   return (

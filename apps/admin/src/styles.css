@@ -257,7 +257,12 @@ a {
 .detail-drawer,
 .release-form input,
 .release-form textarea,
-.release-form button {
+.release-form button,
+.filter-bar select,
+.filter-bar input,
+.issue-actions button,
+.player-shell,
+.player-event {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
   background: rgba(9, 20, 29, 0.78);
@@ -308,6 +313,37 @@ a {
 .release-form {
   display: grid;
   gap: 12px;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.filter-bar select,
+.filter-bar input,
+.issue-actions button {
+  padding: 12px 14px;
+}
+
+.issue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.player-shell {
+  width: 100%;
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+}
+
+.player-event {
+  padding: 16px;
+  min-height: 120px;
 }
 
 .release-form input,

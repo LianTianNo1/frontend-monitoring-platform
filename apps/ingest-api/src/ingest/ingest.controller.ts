@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Inject, Post } from '@nestjs/common';
-import type { Envelope, ReplaySegment } from '@monitor/shared';
+import { Body, Controller, Get, Inject, Post, Query } from '@nestjs/common';
+import type { Envelope, MonitorQueryFilters, ReplaySegment } from '@monitor/shared';
 import { IngestService } from './ingest.service';
 
 @Controller('api')
@@ -17,7 +17,7 @@ export class IngestController {
   }
 
   @Get('metrics/overview')
-  getOverview() {
-    return this.ingestService.getOverview();
+  getOverview(@Query() query: MonitorQueryFilters) {
+    return this.ingestService.getOverview(query);
   }
 }

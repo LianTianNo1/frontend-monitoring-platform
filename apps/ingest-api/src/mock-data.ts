@@ -45,6 +45,10 @@ export const issues: IssueSummary[] = [
     environment: 'prod',
     browser: 'Chrome 134',
     lastSeenAt: '2026-03-21 14:38',
+    status: 'open',
+    assignee: 'lang',
+    isRegression: false,
+    similarCount: 2,
   },
   {
     id: 'issue_cart_type_error',
@@ -56,6 +60,10 @@ export const issues: IssueSummary[] = [
     environment: 'prod',
     browser: 'Safari 18',
     lastSeenAt: '2026-03-21 14:26',
+    status: 'open',
+    assignee: null,
+    isRegression: false,
+    similarCount: 1,
   },
   {
     id: 'issue_login_timeout',
@@ -67,6 +75,10 @@ export const issues: IssueSummary[] = [
     environment: 'prod',
     browser: 'Edge 133',
     lastSeenAt: '2026-03-21 13:58',
+    status: 'resolved',
+    assignee: 'ops',
+    isRegression: true,
+    similarCount: 3,
   },
 ];
 

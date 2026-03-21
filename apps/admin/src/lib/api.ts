@@ -4,13 +4,28 @@ import type {
   FormSummary,
   IssueDetail,
   IssueSummary,
+  MonitorQueryFilters,
   OverviewMetrics,
   ProjectSummary,
   ReleaseSummary,
+  ReplayDetail,
   ReplaySummary,
 } from '@monitor/shared';
 
 const API_BASE_URL = 'http://localhost:3001/api';
+
+function toQueryString(filters?: MonitorQueryFilters) {
+  if (!filters) {
+    return '';
+  }
+
+  const params = new URLSearchParams();
+  if (filters.env) params.set('env', filters.env);
+  if (filters.release) params.set('release', filters.release);
+  if (filters.dateRange) params.set('dateRange', filters.dateRange);
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
 
 async function request<T>(path: string): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`);
@@ -25,12 +40,12 @@ export function fetchProjects() {
   return request<ProjectSummary[]>('/projects');
 }
 
-export function fetchOverview() {
-  return request<OverviewMetrics>('/metrics/overview');
+export function fetchOverview(filters?: MonitorQueryFilters) {
+  return request<OverviewMetrics>(`/metrics/overview${toQueryString(filters)}`);
 }
 
-export function fetchIssues() {
-  return request<IssueSummary[]>('/issues');
+export function fetchIssues(filters?: MonitorQueryFilters) {
+  return request<IssueSummary[]>(`/issues${toQueryString(filters)}`);
 }
 
 export function fetchIssueDetail(id: string) {
@@ -39,6 +54,10 @@ export function fetchIssueDetail(id: string) {
 
 export function fetchReplays() {
   return request<ReplaySummary[]>('/replays');
+}
+
+export function fetchReplayDetail(id: string) {
+  return request<ReplayDetail>(`/replays/${id}`);
 }
 
 export function fetchForms() {
@@ -51,6 +70,17 @@ export function fetchEvents() {
 
 export function fetchEventDetail(id: string) {
   return request<EventDetail>(`/events/${id}`);
+}
+
+export function updateIssue(id: string, input: { status?: 'open' | 'resolved' | 'ignored'; assignee?: string | null }) {
+  return fetch(`${API_BASE_URL}/issues/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  }).then(async (response) => {
+    if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+    return response.json();
+  });
 }
 
 export function fetchReleases() {

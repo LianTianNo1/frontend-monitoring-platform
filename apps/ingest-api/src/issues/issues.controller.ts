@@ -1,4 +1,5 @@
-import { Controller, Get, Inject, NotFoundException, Param } from '@nestjs/common';
+import { Body, Controller, Get, Inject, NotFoundException, Param, Patch, Query } from '@nestjs/common';
+import type { MonitorQueryFilters } from '@monitor/shared';
 import { IssuesService } from './issues.service';
 
 @Controller('api/issues')
@@ -6,8 +7,8 @@ export class IssuesController {
   constructor(@Inject(IssuesService) private readonly issuesService: IssuesService) {}
 
   @Get()
-  list() {
-    return this.issuesService.list();
+  list(@Query() query: MonitorQueryFilters) {
+    return this.issuesService.list(query);
   }
 
   @Get(':id')
@@ -18,5 +19,13 @@ export class IssuesController {
     }
 
     return issue;
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body() body: { status?: 'open' | 'resolved' | 'ignored'; assignee?: string | null },
+  ) {
+    return this.issuesService.update(id, body);
   }
 }

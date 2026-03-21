@@ -95,6 +95,10 @@ export type IssueSummary = {
   environment: string;
   browser: string;
   lastSeenAt: string;
+  status: 'open' | 'resolved' | 'ignored';
+  assignee: string | null;
+  isRegression: boolean;
+  similarCount: number;
 };
 
 export type ReplaySummary = {
@@ -105,6 +109,14 @@ export type ReplaySummary = {
   duration: string;
   occurredAt: string;
   highlight: string;
+};
+
+export type ReplayDetail = ReplaySummary & {
+  events: Array<{
+    timestamp: number;
+    type: string;
+    label: string;
+  }>;
 };
 
 export type FormSummary = {
@@ -180,6 +192,12 @@ export type IssueDetail = IssueSummary & {
     occurredAt: string;
     type: string;
   }>;
+};
+
+export type MonitorQueryFilters = {
+  env?: string;
+  release?: string;
+  dateRange?: '24h' | '7d' | '14d' | '30d';
 };
 
 export type PersistedStore = {

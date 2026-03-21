@@ -36,9 +36,11 @@ import type {
   FormSummary,
   IssueDetail,
   IssueSummary,
+  MonitorQueryFilters,
   OverviewMetrics,
   ProjectSummary,
   ReleaseSummary,
+  ReplayDetail,
   ReplaySegment,
   ReplaySummary,
   SourceMappedFrame,
@@ -134,6 +136,13 @@ type ReleaseRow = RowDataPacket & {
   created_at: string;
 };
 
+type IssueMetaRow = RowDataPacket & {
+  fingerprint: string;
+  status: 'open' | 'resolved' | 'ignored';
+  assignee: string | null;
+  updated_at: string;
+};
+
 const dbConfig = {
   host: process.env.MONITOR_DB_HOST ?? '127.0.0.1',
   port: Number(process.env.MONITOR_DB_PORT ?? '3306'),
@@ -214,20 +223,25 @@ export class MysqlStoreService implements OnModuleInit {
   }
 
   async getOverview(): Promise<OverviewMetrics> {
+    return this.getOverviewWithFilters({});
+  }
+
+  async getOverviewWithFilters(filters: MonitorQueryFilters): Promise<OverviewMetrics> {
+    const whereClause = this.buildEventWhereClause(filters);
     const [errorResult] = await this.pool.query(
-      "SELECT COUNT(*) AS count FROM monitor_events WHERE level = 'error'",
+      `SELECT COUNT(*) AS count FROM monitor_events ${whereClause} ${whereClause ? 'AND' : 'WHERE'} level = 'error'`,
     );
     const [userResult] = await this.pool.query(
-      'SELECT COUNT(DISTINCT session_id) AS count FROM monitor_events',
+      `SELECT COUNT(DISTINCT session_id) AS count FROM monitor_events ${whereClause}`,
     );
     const [replayResult] = await this.pool.query(
       'SELECT COUNT(*) AS count FROM monitor_replays',
     );
     const [formResult] = await this.pool.query(
-      "SELECT COUNT(*) AS count FROM monitor_events WHERE type = 'form'",
+      `SELECT COUNT(*) AS count FROM monitor_events ${whereClause} ${whereClause ? 'AND' : 'WHERE'} type = 'form'`,
     );
     const [successResult] = await this.pool.query(
-      "SELECT COUNT(*) AS count FROM monitor_events WHERE type = 'form' AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.status')) = 'submit_success'",
+      `SELECT COUNT(*) AS count FROM monitor_events ${whereClause} ${whereClause ? 'AND' : 'WHERE'} type = 'form' AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.status')) = 'submit_success'`,
     );
     const [trendResult] = await this.pool.query(`
       SELECT
@@ -236,14 +250,14 @@ export class MysqlStoreService implements OnModuleInit {
         SUM(CASE WHEN type = 'performance' THEN 1 ELSE 0 END) AS performance_count,
         SUM(CASE WHEN type IN ('http', 'xhr') AND level IN ('warning', 'error') THEN 1 ELSE 0 END) AS timeout_count
       FROM monitor_events
-      WHERE timestamp >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+      ${whereClause} ${whereClause ? 'AND' : 'WHERE'} timestamp >= DATE_SUB(NOW(), INTERVAL 7 DAY)
       GROUP BY DATE(timestamp)
       ORDER BY DATE(timestamp) ASC
     `);
     const [lcpResult] = await this.pool.query(`
       SELECT payload_json
       FROM monitor_events
-      WHERE type = 'performance' AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.name')) IN ('largest-contentful-paint', 'LCP')
+      ${whereClause} ${whereClause ? 'AND' : 'WHERE'} type = 'performance' AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.name')) IN ('largest-contentful-paint', 'LCP')
       ORDER BY timestamp DESC
       LIMIT 200
     `);
@@ -251,7 +265,7 @@ export class MysqlStoreService implements OnModuleInit {
       SELECT COUNT(*) AS total_count,
              SUM(CASE WHEN level IN ('warning', 'error') THEN 1 ELSE 0 END) AS failed_count
       FROM monitor_events
-      WHERE type IN ('http', 'xhr')
+      ${whereClause} ${whereClause ? 'AND' : 'WHERE'} type IN ('http', 'xhr')
     `);
 
     const errorRows = errorResult as CountRow[];
@@ -296,8 +310,13 @@ export class MysqlStoreService implements OnModuleInit {
   }
 
   async getIssues(): Promise<IssueSummary[]> {
+    return this.getIssuesWithFilters({});
+  }
+
+  async getIssuesWithFilters(filters: MonitorQueryFilters): Promise<IssueSummary[]> {
+    const whereClause = this.buildEventWhereClause(filters);
     const [result] = await this.pool.query(
-      "SELECT * FROM monitor_events WHERE type = 'js_error' ORDER BY timestamp DESC LIMIT 300",
+      `SELECT * FROM monitor_events ${whereClause} ${whereClause ? 'AND' : 'WHERE'} type = 'js_error' ORDER BY timestamp DESC LIMIT 300`,
     );
     const rows = result as EventRow[];
 
@@ -306,11 +325,13 @@ export class MysqlStoreService implements OnModuleInit {
     }
 
     const grouped = new Map<string, IssueSummary>();
+    const groupedCounts = new Map<string, number>();
     for (const row of rows) {
       const payload = parseJsonValue<{ message?: string }>(row.payload_json, {});
       const title = payload.message ?? 'Unknown Error';
-      const key = `${title}-${row.url}`;
+      const key = this.buildFingerprint(title, row.url);
       const existing = grouped.get(key);
+      groupedCounts.set(key, (groupedCounts.get(key) ?? 0) + 1);
 
       if (existing) {
         existing.count += 1;
@@ -319,7 +340,7 @@ export class MysqlStoreService implements OnModuleInit {
       }
 
       grouped.set(key, {
-        id: row.event_id,
+        id: key,
         title,
         page: this.toPathname(row.url),
         count: 1,
@@ -328,19 +349,36 @@ export class MysqlStoreService implements OnModuleInit {
         environment: row.env_name ?? 'prod',
         browser: 'Unknown Browser',
         lastSeenAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+        status: 'open',
+        assignee: null,
+        isRegression: false,
+        similarCount: 0,
       });
     }
 
-    return [...grouped.values()];
+    const metas = await this.getIssueMetas([...grouped.keys()]);
+    return [...grouped.values()].map((issue) => {
+      const meta = metas.get(issue.fingerprint);
+      return {
+        ...issue,
+        status: meta?.status ?? 'open',
+        assignee: meta?.assignee ?? null,
+        isRegression: meta ? meta.status === 'resolved' && new Date(issue.lastSeenAt).getTime() > new Date(meta.updated_at).getTime() : false,
+        similarCount: Math.max(0, (groupedCounts.get(issue.fingerprint) ?? 1) - 1),
+      };
+    });
   }
 
   async getIssueDetail(issueId: string): Promise<IssueDetail | null> {
-    const [result] = await this.pool.execute(
-      'SELECT * FROM monitor_events WHERE event_id = ? LIMIT 1',
-      [issueId],
+    const [result] = await this.pool.query(
+      "SELECT * FROM monitor_events WHERE type = 'js_error' ORDER BY timestamp DESC LIMIT 500",
     );
     const rows = result as EventRow[];
-    const row = rows[0];
+    const row = rows.find((item) => {
+      const payload = parseJsonValue<Record<string, unknown>>(item.payload_json, {});
+      const message = typeof payload.message === 'string' ? payload.message : 'Unknown Error';
+      return this.buildFingerprint(message, item.url) === issueId;
+    });
 
     if (!row) {
       return null;
@@ -348,6 +386,7 @@ export class MysqlStoreService implements OnModuleInit {
 
     const payload = parseJsonValue<Record<string, unknown>>(row.payload_json, {});
     const message = typeof payload.message === 'string' ? payload.message : 'Unknown Error';
+    const fingerprint = this.buildFingerprint(message, row.url);
     const stack = typeof payload.stack === 'string' ? payload.stack : null;
     const mappedFrames = await this.mapStackFrames({
       release: row.release_name,
@@ -368,17 +407,22 @@ export class MysqlStoreService implements OnModuleInit {
       release: row.release_name,
       mappedFrames,
     });
+    const meta = (await this.getIssueMetas([fingerprint])).get(fingerprint);
 
     return {
-      id: row.event_id,
+      id: fingerprint,
       title: message,
       page: this.toPathname(row.url),
-      count: 1,
+      count: samples.length || 1,
       level: 'P1',
-      fingerprint: `${message}-${row.url}`,
+      fingerprint,
       environment: row.env_name ?? 'prod',
       browser: 'Unknown Browser',
       lastSeenAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+      status: meta?.status ?? 'open',
+      assignee: meta?.assignee ?? null,
+      isRegression: meta ? meta.status === 'resolved' && new Date(row.timestamp).getTime() > new Date(meta.updated_at).getTime() : false,
+      similarCount: Math.max(0, samples.length - 1),
       stack,
       mappedFrames,
       latestEventId: row.event_id,
@@ -393,7 +437,27 @@ export class MysqlStoreService implements OnModuleInit {
     };
   }
 
+  async updateIssueMeta(issueId: string, input: { status?: 'open' | 'resolved' | 'ignored'; assignee?: string | null }) {
+    const detail = await this.getIssueDetail(issueId);
+    if (!detail) {
+      return null;
+    }
+
+    await this.pool.execute(
+      `INSERT INTO monitor_issue_meta (fingerprint, status, assignee, updated_at)
+       VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+       ON DUPLICATE KEY UPDATE status = VALUES(status), assignee = VALUES(assignee), updated_at = CURRENT_TIMESTAMP`,
+      [detail.fingerprint, input.status ?? detail.status, input.assignee ?? detail.assignee],
+    );
+
+    return this.getIssueDetail(issueId);
+  }
+
   async getReplays(): Promise<ReplaySummary[]> {
+    return this.getReplaysWithFilters({});
+  }
+
+  async getReplaysWithFilters(_filters: MonitorQueryFilters): Promise<ReplaySummary[]> {
     const [result] = await this.pool.query(
       'SELECT * FROM monitor_replays ORDER BY started_at DESC LIMIT 100',
     );
@@ -416,6 +480,34 @@ export class MysqlStoreService implements OnModuleInit {
         highlight: `录制到 ${events.length} 条回放事件`,
       };
     });
+  }
+
+  async getReplayDetail(replayId: string): Promise<ReplayDetail | null> {
+    const [result] = await this.pool.execute(
+      'SELECT * FROM monitor_replays WHERE segment_id = ? LIMIT 1',
+      [replayId],
+    );
+    const rows = result as ReplayRow[];
+    const row = rows[0];
+    if (!row) {
+      return null;
+    }
+
+    const events = parseJsonValue<Array<Record<string, unknown>>>(row.events_json, []);
+    return {
+      id: row.segment_id,
+      sessionId: row.session_id,
+      userLabel: row.session_id,
+      page: String(events[0]?.href ?? '/'),
+      duration: `${Math.max(0, Math.round((new Date(row.ended_at).getTime() - new Date(row.started_at).getTime()) / 1000))}s`,
+      occurredAt: new Date(row.started_at).toLocaleString('zh-CN', { hour12: false }),
+      highlight: `录制到 ${events.length} 条回放事件`,
+      events: events.map((event, index) => ({
+        timestamp: Number(event.timestamp ?? new Date(row.started_at).getTime() + index * 1000),
+        type: String(event.type ?? 'replay'),
+        label: JSON.stringify(event).slice(0, 120),
+      })),
+    };
   }
 
   async getForms(): Promise<FormSummary[]> {
@@ -771,6 +863,24 @@ export class MysqlStoreService implements OnModuleInit {
     };
   }
 
+  private async getIssueMetas(fingerprints: string[]) {
+    const metaMap = new Map<string, IssueMetaRow>();
+    if (!fingerprints.length) {
+      return metaMap;
+    }
+
+    const values = fingerprints.map((item) => this.escape(item)).join(', ');
+    const [result] = await this.pool.query(
+      `SELECT fingerprint, status, assignee, updated_at FROM monitor_issue_meta WHERE fingerprint IN (${values})`,
+    );
+    const rows = result as IssueMetaRow[];
+    for (const row of rows) {
+      metaMap.set(row.fingerprint, row);
+    }
+
+    return metaMap;
+  }
+
   private async ensureTables() {
     await this.pool.execute(`
       CREATE TABLE IF NOT EXISTS monitor_projects (
@@ -832,6 +942,15 @@ export class MysqlStoreService implements OnModuleInit {
         INDEX idx_releases_created_at (created_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
+
+    await this.pool.execute(`
+      CREATE TABLE IF NOT EXISTS monitor_issue_meta (
+        fingerprint VARCHAR(255) PRIMARY KEY,
+        status VARCHAR(32) NOT NULL DEFAULT 'open',
+        assignee VARCHAR(128) NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
   }
 
   private async seedProjects() {
@@ -866,5 +985,28 @@ export class MysqlStoreService implements OnModuleInit {
 
   private escape(value: string) {
     return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+  }
+
+  private buildFingerprint(message: string, url: string) {
+    return `${message}@@${this.toPathname(url)}`;
+  }
+
+  private buildEventWhereClause(filters: MonitorQueryFilters) {
+    const conditions: string[] = [];
+
+    if (filters.env) {
+      conditions.push(`env_name = ${this.escape(filters.env)}`);
+    }
+
+    if (filters.release) {
+      conditions.push(`release_name = ${this.escape(filters.release)}`);
+    }
+
+    if (filters.dateRange) {
+      const interval = ({ '24h': '1 DAY', '7d': '7 DAY', '14d': '14 DAY', '30d': '30 DAY' } as const)[filters.dateRange];
+      conditions.push(`timestamp >= DATE_SUB(NOW(), INTERVAL ${interval})`);
+    }
+
+    return conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   }
 }

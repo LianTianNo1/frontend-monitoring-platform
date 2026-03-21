@@ -1,4 +1,5 @@
 import { MetricCard, SectionCard } from '@monitor/ui-kit';
+import { useMemo, useState } from 'react';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
 import { fetchIssues, fetchOverview } from '../lib/api';
 
@@ -7,8 +8,12 @@ function formatPercent(value: number) {
 }
 
 export function DashboardPage() {
-  const { data: overview, loading, error } = usePollingApiQuery(fetchOverview);
-  const { data: issues } = usePollingApiQuery(fetchIssues);
+  const [env, setEnv] = useState('');
+  const [release, setRelease] = useState('');
+  const [dateRange, setDateRange] = useState<'24h' | '7d' | '14d' | '30d'>('7d');
+  const filters = useMemo(() => ({ env: env || undefined, release: release || undefined, dateRange }), [env, release, dateRange]);
+  const { data: overview, loading, error } = usePollingApiQuery(() => fetchOverview(filters), 3000, [env, release, dateRange]);
+  const { data: issues } = usePollingApiQuery(() => fetchIssues(filters), 3000, [env, release, dateRange]);
   const hasMetrics =
     !!overview &&
     (overview.errors24h > 0 ||
@@ -37,6 +42,22 @@ export function DashboardPage() {
 
   return (
     <div className="page-grid">
+      <section className="filter-bar">
+        <select value={env} onChange={(event) => setEnv(event.target.value)}>
+          <option value="">全部环境</option>
+          <option value="dev">dev</option>
+          <option value="staging">staging</option>
+          <option value="prod">prod</option>
+        </select>
+        <input value={release} onChange={(event) => setRelease(event.target.value)} placeholder="过滤 release" />
+        <select value={dateRange} onChange={(event) => setDateRange(event.target.value as '24h' | '7d' | '14d' | '30d')}>
+          <option value="24h">24h</option>
+          <option value="7d">7d</option>
+          <option value="14d">14d</option>
+          <option value="30d">30d</option>
+        </select>
+      </section>
+
       {error ? <p className="status-message error">API 加载失败: {error}</p> : null}
       {loading && !overview ? <p className="status-message">概览数据加载中...</p> : null}
 

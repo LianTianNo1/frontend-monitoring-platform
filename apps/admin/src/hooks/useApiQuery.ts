@@ -35,14 +35,14 @@ export function useApiQuery<T>(queryFn: () => Promise<T>, deps: ReadonlyArray<un
     return () => {
       active = false;
     };
-  }, [queryFn, ...deps]);
+  }, deps);
 
   return state;
 }
 
-export function usePollingApiQuery<T>(queryFn: () => Promise<T>, interval = 3000) {
+export function usePollingApiQuery<T>(queryFn: () => Promise<T>, interval = 3000, deps: ReadonlyArray<unknown> = []) {
   const [tick, setTick] = useState(0);
-  const state = useApiQuery(queryFn, [tick]);
+  const state = useApiQuery(queryFn, [tick, ...deps]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
