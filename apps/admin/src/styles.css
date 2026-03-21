@@ -938,6 +938,11 @@ a {
   cursor: not-allowed;
 }
 
+.release-form button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .player-shell {
   width: 100%;
   padding: 18px;
