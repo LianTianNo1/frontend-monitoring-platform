@@ -89,6 +89,10 @@ function serializeNode(node: Node, state: NodeState): SerializedNode | null {
 
   if (node.nodeType === Node.ELEMENT_NODE) {
     const element = node as Element;
+    const tagName = element.tagName.toLowerCase();
+    if (tagName === 'script') {
+      return null;
+    }
     const attributes = Array.from(element.attributes).reduce<Record<string, string>>((acc, attr) => {
       acc[attr.name] = attr.value;
       return acc;
@@ -116,7 +120,7 @@ function serializeNode(node: Node, state: NodeState): SerializedNode | null {
     return {
       id: getNodeId(node, state),
       type: 'element',
-      tagName: element.tagName.toLowerCase(),
+      tagName,
       attributes,
       childNodes: Array.from(element.childNodes)
         .map((child) => serializeNode(child, state))
