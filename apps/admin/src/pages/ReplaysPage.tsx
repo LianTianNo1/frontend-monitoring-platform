@@ -1,5 +1,5 @@
 import { SectionCard } from '@monitor/ui-kit';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { ReplayDetail } from '@monitor/shared';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
@@ -91,6 +91,10 @@ export function ReplaysPage() {
     [selectedId],
   );
   const [cursor, setCursor] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [targetBox, setTargetBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const currentEvent = useMemo(() => detail.data?.events[cursor] ?? null, [detail.data, cursor]);
   const viewState = useMemo(
     () => (detail.data ? deriveViewState(detail.data.events, cursor) : null),
@@ -115,6 +119,62 @@ export function ReplaysPage() {
 
     setCursor(bestIndex);
   }, [detail.data, targetTimestamp]);
+
+  useEffect(() => {
+    if (!isPlaying || !detail.data?.events?.length) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setCursor((value) => {
+        if (!detail.data?.events?.length) {
+          return value;
+        }
+
+        if (value >= detail.data.events.length - 1) {
+          setIsPlaying(false);
+          return value;
+        }
+
+        return value + 1;
+      });
+    }, Math.max(120, 900 / speed));
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isPlaying, speed, cursor, detail.data]);
+
+  useEffect(() => {
+    const iframe = iframeRef.current;
+    const doc = iframe?.contentDocument;
+    if (!iframe || !doc || !viewState?.highlightedTarget) {
+      setTargetBox(null);
+      return;
+    }
+
+    try {
+      const el = doc.querySelector(viewState.highlightedTarget);
+      if (!el) {
+        setTargetBox(null);
+        return;
+      }
+
+      const rect = el.getBoundingClientRect();
+      const rootRect = doc.documentElement.getBoundingClientRect();
+      const width = rootRect.width || 1;
+      const height = rootRect.height || 1;
+
+      setTargetBox({
+        left: (rect.left / width) * 100,
+        top: (rect.top / height) * 100,
+        width: (rect.width / width) * 100,
+        height: (rect.height / height) * 100,
+      });
+    } catch {
+      setTargetBox(null);
+    }
+  }, [viewState, currentEvent]);
 
   return (
     <SectionCard
@@ -157,9 +217,20 @@ export function ReplaysPage() {
                           DOM Snapshot {viewState.viewport.width > 0 ? `${viewState.viewport.width}x${viewState.viewport.height}` : ''}
                         </p>
                         <div className="dom-preview-stage">
-                          <iframe className="dom-preview-frame" srcDoc={viewState.domHtml} title="Replay DOM Preview" />
+                          <iframe className="dom-preview-frame" ref={iframeRef} srcDoc={viewState.domHtml} title="Replay DOM Preview" />
+                          {targetBox ? (
+                            <div
+                              className={currentEvent?.type === 'click' ? 'target-outline target-outline-click' : 'target-outline'}
+                              style={{
+                                left: `${targetBox.left}%`,
+                                top: `${targetBox.top}%`,
+                                width: `${Math.max(targetBox.width, 2)}%`,
+                                height: `${Math.max(targetBox.height, 2)}%`,
+                              }}
+                            />
+                          ) : null}
                           <div
-                            className="pointer-dot"
+                            className={currentEvent?.type === 'click' ? 'pointer-dot pointer-dot-click' : 'pointer-dot'}
                             style={{
                               left: `${Math.max(2, Math.min(96, (viewState.pointer.x / Math.max(1, viewState.viewport.width || 1280)) * 100))}%`,
                               top: `${Math.max(2, Math.min(96, (viewState.pointer.y / Math.max(1, viewState.viewport.height || 720)) * 100))}%`,
@@ -175,6 +246,19 @@ export function ReplaysPage() {
               <div className="player-event">
                 <div className="player-event-title">{currentEvent?.label ?? '请选择回放'}</div>
                 <pre>{currentEvent ? JSON.stringify(currentEvent.payload, null, 2) : '暂无事件 payload'}</pre>
+              </div>
+              <div className="player-controls">
+                <button onClick={() => setIsPlaying((value) => !value)} type="button">
+                  {isPlaying ? '暂停' : '自动播放'}
+                </button>
+                <button onClick={() => setCursor((value) => Math.max(0, value - 1))} type="button">上一步</button>
+                <button onClick={() => setCursor((value) => Math.min((detail.data?.events.length ?? 1) - 1, value + 1))} type="button">下一步</button>
+                <select onChange={(event) => setSpeed(Number(event.target.value))} value={speed}>
+                  <option value={0.5}>0.5x</option>
+                  <option value={1}>1x</option>
+                  <option value={1.5}>1.5x</option>
+                  <option value={2}>2x</option>
+                </select>
               </div>
               <input
                 max={Math.max(0, (detail.data.events.length ?? 1) - 1)}

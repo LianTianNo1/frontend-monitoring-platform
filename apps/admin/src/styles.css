@@ -451,6 +451,30 @@ a {
   pointer-events: none;
 }
 
+.pointer-dot-click {
+  background: rgba(255, 215, 0, 0.92);
+  box-shadow: 0 0 0 10px rgba(255, 215, 0, 0.16);
+}
+
+.target-outline,
+.player-controls button,
+.player-controls select {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+}
+
+.target-outline {
+  position: absolute;
+  background: rgba(126, 217, 255, 0.08);
+  box-shadow: 0 0 0 2px rgba(126, 217, 255, 0.5);
+  pointer-events: none;
+}
+
+.target-outline-click {
+  background: rgba(255, 215, 0, 0.12);
+  box-shadow: 0 0 0 2px rgba(255, 215, 0, 0.7);
+}
+
 .target-badge {
   position: absolute;
   right: 12px;
@@ -464,6 +488,19 @@ a {
 .player-event {
   padding: 16px;
   min-height: 120px;
+}
+
+.player-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.player-controls button,
+.player-controls select {
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #eff5f8;
 }
 
 .player-event-title {
