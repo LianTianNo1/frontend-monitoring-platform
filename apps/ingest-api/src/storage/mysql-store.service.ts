@@ -7,6 +7,19 @@ declare const process: {
 const mysql = require('mysql2/promise') as {
   createPool: (config: Record<string, unknown>) => Pool;
 };
+const { SourceMapConsumer } = require('source-map-js') as {
+  SourceMapConsumer: {
+    new (map: Record<string, unknown>): {
+      originalPositionFor(input: { line: number; column: number }): {
+        source: string | null;
+        line: number | null;
+        column: number | null;
+        name: string | null;
+      };
+      destroy(): void;
+    };
+  };
+};
 
 type RowDataPacket = Record<string, unknown>;
 
@@ -20,12 +33,14 @@ import type {
   EventDetail,
   EventListItem,
   FormSummary,
+  IssueDetail,
   IssueSummary,
   OverviewMetrics,
   ProjectSummary,
   ReleaseSummary,
   ReplaySegment,
   ReplaySummary,
+  SourceMappedFrame,
 } from '@monitor/shared';
 import {
   projects as mockProjects,
@@ -112,6 +127,8 @@ type ReleaseRow = RowDataPacket & {
   id: number;
   version: string;
   dist: string | null;
+  file_name: string;
+  content: string;
   file_count: number;
   created_at: string;
 };
@@ -268,6 +285,47 @@ export class MysqlStoreService implements OnModuleInit {
     }
 
     return [...grouped.values()];
+  }
+
+  async getIssueDetail(issueId: string): Promise<IssueDetail | null> {
+    const [result] = await this.pool.execute(
+      'SELECT * FROM monitor_events WHERE event_id = ? LIMIT 1',
+      [issueId],
+    );
+    const rows = result as EventRow[];
+    const row = rows[0];
+
+    if (!row) {
+      return null;
+    }
+
+    const payload = parseJsonValue<Record<string, unknown>>(row.payload_json, {});
+    const message = typeof payload.message === 'string' ? payload.message : 'Unknown Error';
+    const stack = typeof payload.stack === 'string' ? payload.stack : null;
+    const mappedFrames = await this.mapStackFrames({
+      release: row.release_name,
+      stack,
+    });
+    const replay = await this.findReplayBySession(row.session_id);
+
+    return {
+      id: row.event_id,
+      title: message,
+      page: this.toPathname(row.url),
+      count: 1,
+      level: 'P1',
+      fingerprint: `${message}-${row.url}`,
+      environment: row.env_name ?? 'prod',
+      browser: 'Unknown Browser',
+      lastSeenAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+      stack,
+      mappedFrames,
+      latestEventId: row.event_id,
+      latestOccurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+      samplePayload: payload,
+      breadcrumbs: parseJsonValue(row.breadcrumbs_json, []),
+      replay,
+    };
   }
 
   async getReplays(): Promise<ReplaySummary[]> {
@@ -439,6 +497,120 @@ export class MysqlStoreService implements OnModuleInit {
       fileCount: Number(row.file_count),
       createdAt: new Date(row.created_at).toLocaleString('zh-CN', { hour12: false }),
     }));
+  }
+
+  private async mapStackFrames(input: {
+    release: string | null;
+    stack: string | null;
+  }): Promise<SourceMappedFrame[]> {
+    if (!input.release || !input.stack) {
+      return [];
+    }
+
+    const frames = this.parseStackTrace(input.stack);
+    if (!frames.length) {
+      return [];
+    }
+
+    const [result] = await this.pool.execute(
+      'SELECT version, dist, file_name, content, created_at, id, 1 as file_count FROM monitor_releases WHERE version = ? ORDER BY created_at DESC',
+      [input.release],
+    );
+    const rows = result as ReleaseRow[];
+    const fileMap = new Map(rows.map((row) => [row.file_name, row.content]));
+
+    const mapped: SourceMappedFrame[] = [];
+    for (const frame of frames) {
+      const expectedMapName = `${frame.file.split('/').pop()}.map`;
+      const sourceMapContent = fileMap.get(expectedMapName);
+
+      if (!sourceMapContent) {
+        mapped.push({
+          functionName: frame.functionName,
+          file: frame.file,
+          line: frame.line,
+          column: frame.column,
+          source: null,
+          originalLine: null,
+          originalColumn: null,
+          originalName: null,
+        });
+        continue;
+      }
+
+      const consumer = await new SourceMapConsumer(JSON.parse(sourceMapContent));
+      const position = consumer.originalPositionFor({
+        line: frame.line,
+        column: frame.column,
+      });
+
+      mapped.push({
+        functionName: frame.functionName,
+        file: frame.file,
+        line: frame.line,
+        column: frame.column,
+        source: position.source,
+        originalLine: position.line,
+        originalColumn: position.column,
+        originalName: position.name,
+      });
+      consumer.destroy();
+    }
+
+    return mapped;
+  }
+
+  private parseStackTrace(stack: string) {
+    const lines = stack.split('\n');
+    const frames: Array<{ functionName: string | null; file: string; line: number; column: number }> = [];
+
+    for (const line of lines) {
+      const match = line.match(/at\s+(.*?)\s+\((.*):(\d+):(\d+)\)/) ?? line.match(/at\s+(.*):(\d+):(\d+)/);
+      if (!match) {
+        continue;
+      }
+
+      if (match.length === 5) {
+        frames.push({
+          functionName: match[1] || null,
+          file: match[2],
+          line: Number(match[3]),
+          column: Number(match[4]),
+        });
+      } else if (match.length === 4) {
+        frames.push({
+          functionName: null,
+          file: match[1],
+          line: Number(match[2]),
+          column: Number(match[3]),
+        });
+      }
+    }
+
+    return frames;
+  }
+
+  private async findReplayBySession(sessionId: string): Promise<ReplaySummary | null> {
+    const [result] = await this.pool.execute(
+      'SELECT * FROM monitor_replays WHERE session_id = ? ORDER BY started_at DESC LIMIT 1',
+      [sessionId],
+    );
+    const rows = result as ReplayRow[];
+    const row = rows[0];
+    if (!row) {
+      return null;
+    }
+
+    const events = parseJsonValue<Array<Record<string, unknown>>>(row.events_json, []);
+    return {
+      id: row.segment_id,
+      sessionId: row.session_id,
+      userLabel: row.session_id,
+      page: String(events[0]?.href ?? '/'),
+      duration: `${Math.max(0, Math.round((new Date(row.ended_at).getTime() - new Date(row.started_at).getTime()) / 1000))}s`,
+      occurredAt: new Date(row.started_at).toLocaleString('zh-CN', { hour12: false }),
+      highlight: `录制到 ${events.length} 条回放事件`,
+    };
   }
 
   private async ensureTables() {

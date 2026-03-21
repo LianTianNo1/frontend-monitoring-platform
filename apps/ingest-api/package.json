@@ -15,7 +15,8 @@
     "@nestjs/core": "^11.0.20",
     "@nestjs/platform-express": "^11.0.20",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "source-map-js": "^1.2.1"
   },
   "devDependencies": {
     "tsx": "^4.19.3",

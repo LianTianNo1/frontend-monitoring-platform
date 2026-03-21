@@ -2,6 +2,7 @@ import type {
   EventDetail,
   EventListItem,
   FormSummary,
+  IssueDetail,
   IssueSummary,
   OverviewMetrics,
   ProjectSummary,
@@ -30,6 +31,10 @@ export function fetchOverview() {
 
 export function fetchIssues() {
   return request<IssueSummary[]>('/issues');
+}
+
+export function fetchIssueDetail(id: string) {
+  return request<IssueDetail>(`/issues/${id}`);
 }
 
 export function fetchReplays() {

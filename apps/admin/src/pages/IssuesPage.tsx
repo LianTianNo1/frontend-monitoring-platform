@@ -1,9 +1,15 @@
 import { SectionCard } from '@monitor/ui-kit';
+import { useState } from 'react';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
-import { fetchIssues } from '../lib/api';
+import { fetchIssueDetail, fetchIssues } from '../lib/api';
 
 export function IssuesPage() {
   const { data: issues, loading, error } = usePollingApiQuery(fetchIssues);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const detail = usePollingApiQuery(
+    () => (selectedId ? fetchIssueDetail(selectedId) : Promise.resolve(null)),
+    3000,
+  );
 
   return (
     <SectionCard
@@ -16,7 +22,7 @@ export function IssuesPage() {
 
       <div className="issue-list">
         {(issues ?? []).map((issue) => (
-          <article className="issue-card" key={issue.id}>
+          <article className="issue-card clickable-card" key={issue.id} onClick={() => setSelectedId(issue.id)}>
             <div>
               <h3>{issue.title}</h3>
               <p>
@@ -31,6 +37,29 @@ export function IssuesPage() {
         ))}
         {!loading && !error && !issues?.length ? <p className="status-message">暂无错误聚合数据。</p> : null}
       </div>
+
+      {selectedId ? (
+        <div className="detail-drawer">
+          <div className="detail-header">
+            <h3>Issue 详情</h3>
+            <button onClick={() => setSelectedId(null)}>关闭</button>
+          </div>
+          {detail.error ? <p className="status-message error">详情加载失败: {detail.error}</p> : null}
+          {detail.loading ? <p className="status-message">Issue 详情加载中...</p> : null}
+          {detail.data ? (
+            <div className="detail-body">
+              <p><strong>标题:</strong> {detail.data.title}</p>
+              <p><strong>发生时间:</strong> {detail.data.latestOccurredAt}</p>
+              <p><strong>页面:</strong> {detail.data.page}</p>
+              <p><strong>回放:</strong> {detail.data.replay ? `${detail.data.replay.id} / ${detail.data.replay.duration}` : '暂无关联回放'}</p>
+              <h4>反解堆栈</h4>
+              <pre>{JSON.stringify(detail.data.mappedFrames, null, 2)}</pre>
+              <h4>原始堆栈</h4>
+              <pre>{detail.data.stack ?? '无堆栈'}</pre>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </SectionCard>
   );
 }

@@ -104,6 +104,8 @@ pnpm dev:worker
 - SDK 已补充 console breadcrumb 和 source map release 标记骨架
 - 后端已支持 `GET /api/events/:id` 与 Source Map 上传接口雏形
 - 管理端已新增版本管理页和事件详情面板
+- `admin` 与 `demo-web` 构建时会自动上传 `.map` 文件到后端 release 接口
+- 后端已支持基于 release 的错误堆栈反解雏形，Issue 详情会优先展示 mapped frames
 
 ## MySQL 默认配置
 

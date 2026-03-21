@@ -306,6 +306,14 @@ a {
   gap: 20px;
 }
 
+.clickable-card {
+  cursor: pointer;
+}
+
+.clickable-card:hover {
+  background: rgba(126, 217, 255, 0.06);
+}
+
 .issue-side {
   text-align: right;
 }

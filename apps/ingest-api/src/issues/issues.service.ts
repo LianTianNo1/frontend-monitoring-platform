@@ -8,4 +8,8 @@ export class IssuesService {
   list() {
     return this.mysqlStoreService.getIssues();
   }
+
+  detail(id: string) {
+    return this.mysqlStoreService.getIssueDetail(id);
+  }
 }

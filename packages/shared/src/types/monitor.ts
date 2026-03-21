@@ -138,6 +138,27 @@ export type ReleaseSummary = {
   createdAt: string;
 };
 
+export type SourceMappedFrame = {
+  functionName: string | null;
+  file: string;
+  line: number;
+  column: number;
+  source: string | null;
+  originalLine: number | null;
+  originalColumn: number | null;
+  originalName: string | null;
+};
+
+export type IssueDetail = IssueSummary & {
+  stack: string | null;
+  mappedFrames: SourceMappedFrame[];
+  latestEventId: string;
+  latestOccurredAt: string;
+  samplePayload: Record<string, unknown>;
+  breadcrumbs: Breadcrumb[];
+  replay: ReplaySummary | null;
+};
+
 export type PersistedStore = {
   projects: ProjectSummary[];
   events: MonitorEvent[];
