@@ -17,4 +17,8 @@ export class IssuesService {
   update(id: string, input: { status?: 'open' | 'resolved' | 'ignored'; assignee?: string | null }) {
     return this.mysqlStoreService.updateIssueMeta(id, input);
   }
+
+  remove(id: string) {
+    return this.mysqlStoreService.deleteIssue(id);
+  }
 }

@@ -1,32 +1,81 @@
 import { SectionCard } from '@monitor/ui-kit';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
-import { fetchIssueDetail, fetchIssues, updateIssue } from '../lib/api';
+import { deleteIssue, fetchIssueDetail, fetchIssues, updateIssue } from '../lib/api';
 
 export function IssuesPage() {
   const navigate = useNavigate();
   const [env, setEnv] = useState('');
   const [release, setRelease] = useState('');
   const [dateRange, setDateRange] = useState<'24h' | '7d' | '14d' | '30d'>('7d');
+  const [pollSeed, setPollSeed] = useState(0);
+  const [assignee, setAssignee] = useState('');
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
   const filters = useMemo(() => ({ env: env || undefined, release: release || undefined, dateRange }), [env, release, dateRange]);
-  const { data: issues, loading, error } = usePollingApiQuery(() => fetchIssues(filters), 3000, [env, release, dateRange]);
+  const { data: issues, loading, error } = usePollingApiQuery(() => fetchIssues(filters), 3000, [env, release, dateRange, pollSeed]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const detail = usePollingApiQuery(
     () => (selectedId ? fetchIssueDetail(selectedId) : Promise.resolve(null)),
     3000,
-    [selectedId],
+    [selectedId, pollSeed],
   );
 
   async function updateCurrentIssue(input: { status?: 'open' | 'resolved' | 'ignored'; assignee?: string | null }) {
     if (!selectedId) return;
-    await updateIssue(selectedId, input);
+
+    setActionLoading(true);
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      await updateIssue(selectedId, input);
+      setPollSeed((value) => value + 1);
+      if (typeof input.assignee !== 'undefined') {
+        setActionMessage(input.assignee ? `已指派给 ${input.assignee}` : '已清空指派');
+      } else if (input.status) {
+        setActionMessage(`状态已更新为 ${input.status}`);
+      }
+    } catch (nextError) {
+      setActionError(nextError instanceof Error ? nextError.message : 'Issue 操作失败');
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  async function removeCurrentIssue() {
+    if (!selectedId) return;
+    const confirmed = window.confirm('确认删除该 issue 及其对应错误事件？此操作会直接影响当前聚合结果。');
+    if (!confirmed) {
+      return;
+    }
+
+    setActionLoading(true);
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      const result = await deleteIssue(selectedId);
+      setPollSeed((value) => value + 1);
+      setSelectedId(null);
+      setAssignee('');
+      setActionMessage(`已删除 issue，移除 ${String(result.deletedEvents ?? 0)} 条事件`);
+    } catch (nextError) {
+      setActionError(nextError instanceof Error ? nextError.message : 'Issue 删除失败');
+    } finally {
+      setActionLoading(false);
+    }
   }
 
   const issueList = issues ?? [];
   const openCount = issueList.filter((issue) => issue.status === 'open').length;
   const resolvedCount = issueList.filter((issue) => issue.status === 'resolved').length;
   const regressionCount = issueList.filter((issue) => issue.isRegression).length;
+  const selectedDetail = detail.data;
+
+  useEffect(() => {
+    setAssignee(selectedDetail?.assignee ?? '');
+  }, [selectedDetail?.id, selectedDetail?.assignee]);
 
   return (
     <SectionCard
@@ -90,6 +139,8 @@ export function IssuesPage() {
 
       {error ? <p className="status-message error">加载失败: {error}</p> : null}
       {loading && !issues ? <p className="status-message">Issue 数据加载中...</p> : null}
+      {actionMessage ? <p className="status-message">{actionMessage}</p> : null}
+      {actionError ? <p className="status-message error">{actionError}</p> : null}
 
       <div className="issue-list">
         {issueList.map((issue) => (
@@ -127,28 +178,36 @@ export function IssuesPage() {
           </div>
           {detail.error ? <p className="status-message error">详情加载失败: {detail.error}</p> : null}
           {detail.loading ? <p className="status-message">Issue 详情加载中...</p> : null}
-          {detail.data ? (
+          {selectedDetail ? (
             <div className="detail-body">
-              <p><strong>标题:</strong> {detail.data.title}</p>
-              <p><strong>发生时间:</strong> {detail.data.latestOccurredAt}</p>
-              <p><strong>页面:</strong> {detail.data.page}</p>
-              <p><strong>状态:</strong> {detail.data.status}</p>
-              <p><strong>指派:</strong> {detail.data.assignee ?? '未指派'}</p>
-              <p><strong>回归:</strong> {detail.data.isRegression ? '是' : '否'}</p>
-              <p><strong>相似事件:</strong> {detail.data.similarCount}</p>
+              <p><strong>标题:</strong> {selectedDetail.title}</p>
+              <p><strong>发生时间:</strong> {selectedDetail.latestOccurredAt}</p>
+              <p><strong>页面:</strong> {selectedDetail.page}</p>
+              <p><strong>状态:</strong> {selectedDetail.status}</p>
+              <p><strong>指派:</strong> {selectedDetail.assignee ?? '未指派'}</p>
+              <p><strong>回归:</strong> {selectedDetail.isRegression ? '是' : '否'}</p>
+              <p><strong>相似事件:</strong> {selectedDetail.similarCount}</p>
               <div className="issue-actions">
-                <button onClick={() => void updateCurrentIssue({ status: 'resolved' })}>标记已解决</button>
-                <button onClick={() => void updateCurrentIssue({ status: 'ignored' })}>忽略</button>
-                <button onClick={() => void updateCurrentIssue({ status: 'open', assignee: 'lang' })}>指派给 lang</button>
+                <input
+                  className="issue-assignee-input"
+                  onChange={(event) => setAssignee(event.target.value)}
+                  placeholder={selectedDetail.assignee ?? '输入指派人，例如 alice'}
+                  value={assignee}
+                />
+                <button disabled={actionLoading} onClick={() => void updateCurrentIssue({ assignee: assignee.trim() || null })}>保存指派</button>
+                <button disabled={actionLoading} onClick={() => void updateCurrentIssue({ status: 'resolved' })}>标记已解决</button>
+                <button disabled={actionLoading} onClick={() => void updateCurrentIssue({ status: 'open' })}>重新打开</button>
+                <button disabled={actionLoading} onClick={() => void updateCurrentIssue({ status: 'ignored' })}>忽略</button>
+                <button className="issue-action-danger" disabled={actionLoading} onClick={() => void removeCurrentIssue()}>删除 issue</button>
                 <button onClick={() => {
-                  if (detail.data?.replay) {
-                    navigate(`/replays?replayId=${detail.data.replay.id}&at=${detail.data.replayAnchors[0]?.timestamp ?? 0}`);
+                  if (selectedDetail?.replay) {
+                    navigate(`/replays?replayId=${selectedDetail.replay.id}&at=${selectedDetail.replayAnchors[0]?.timestamp ?? 0}`);
                   }
                 }}>
                   打开关联回放
                 </button>
               </div>
-              <p><strong>回放:</strong> {detail.data.replay ? `${detail.data.replay.id} / ${detail.data.replay.duration}` : '暂无关联回放'}</p>
+              <p><strong>回放:</strong> {selectedDetail.replay ? `${selectedDetail.replay.id} / ${selectedDetail.replay.duration}` : '暂无关联回放'}</p>
               <h4>错误样本</h4>
               <table className="data-table compact-table">
                 <thead>
@@ -159,7 +218,7 @@ export function IssuesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {detail.data.samples.map((sample) => (
+                  {selectedDetail.samples.map((sample) => (
                     <tr key={sample.eventId}>
                       <td>{sample.occurredAt}</td>
                       <td>{sample.sessionId}</td>
@@ -170,11 +229,11 @@ export function IssuesPage() {
               </table>
               <h4>关联事件</h4>
               <div className="issue-timeline">
-                {detail.data.relatedEvents.map((event) => (
+                {selectedDetail.relatedEvents.map((event) => (
                   <button
                     className="issue-timeline-item"
                     key={event.id}
-                    onClick={() => detail.data?.replay && navigate(`/replays?replayId=${detail.data.replay.id}&at=${event.timestamp}`)}
+                    onClick={() => selectedDetail.replay && navigate(`/replays?replayId=${selectedDetail.replay.id}&at=${event.timestamp}`)}
                     type="button"
                   >
                     <div className="issue-timeline-time">{event.occurredAt}</div>
@@ -187,11 +246,11 @@ export function IssuesPage() {
               </div>
               <h4>回放时间锚点</h4>
               <div className="timeline-anchor-list">
-                {detail.data.replayAnchors.map((anchor, index) => (
+                {selectedDetail.replayAnchors.map((anchor, index) => (
                   <button
                     className="timeline-anchor clickable-card"
                     key={`${anchor.occurredAt}-${index}`}
-                    onClick={() => detail.data?.replay && navigate(`/replays?replayId=${detail.data.replay.id}&at=${anchor.timestamp}`)}
+                    onClick={() => selectedDetail.replay && navigate(`/replays?replayId=${selectedDetail.replay.id}&at=${anchor.timestamp}`)}
                     type="button"
                   >
                     <strong>{anchor.occurredAt}</strong>
@@ -201,11 +260,11 @@ export function IssuesPage() {
                 ))}
               </div>
               <h4>反解堆栈</h4>
-              <pre>{JSON.stringify(detail.data.mappedFrames, null, 2)}</pre>
+              <pre>{JSON.stringify(selectedDetail.mappedFrames, null, 2)}</pre>
               <h4>源码片段</h4>
-              <pre>{detail.data.sourceSnippet.map((line) => `${line.highlight ? '>' : ' '} ${line.lineNumber} ${line.content}`).join('\n') || '暂无源码片段'}</pre>
+              <pre>{selectedDetail.sourceSnippet.map((line) => `${line.highlight ? '>' : ' '} ${line.lineNumber} ${line.content}`).join('\n') || '暂无源码片段'}</pre>
               <h4>原始堆栈</h4>
-              <pre>{detail.data.stack ?? '无堆栈'}</pre>
+              <pre>{selectedDetail.stack ?? '无堆栈'}</pre>
             </div>
           ) : null}
         </div>

@@ -36,10 +36,15 @@ export class MonitorClient {
   private flushTimer?: number;
   private user?: MonitorUser;
   private readonly replayEngine;
+  private readonly anonymousId: string;
 
   constructor(private readonly options: InitOptions) {
     this.transport = new Transport({ dsn: options.dsn });
-    this.user = options.user;
+    this.anonymousId = this.getAnonymousId();
+    this.user = {
+      anonymousId: this.anonymousId,
+      ...options.user,
+    };
     this.replayEngine = createReplayEngine({
       sessionId: this.sessionId,
       emit: (segment) => {
@@ -108,7 +113,10 @@ export class MonitorClient {
   }
 
   setUser(user: MonitorUser) {
-    this.user = user;
+    this.user = {
+      anonymousId: this.anonymousId,
+      ...user,
+    };
   }
 
   startReplay() {
@@ -143,6 +151,7 @@ export class MonitorClient {
       user: this.user,
       tags: {
         ...this.options.tags,
+        browserUserAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
         ...(this.options.sourceMap?.release ? { sourceMapRelease: this.options.sourceMap.release } : {}),
         ...(this.options.sourceMap?.dist ? { sourceMapDist: this.options.sourceMap.dist } : {}),
       },
@@ -189,6 +198,26 @@ export class MonitorClient {
       void this.flush();
       this.replayEngine.flush();
     });
+  }
+
+  private getAnonymousId() {
+    if (typeof window === 'undefined') {
+      return createId('anon');
+    }
+
+    const storageKey = `monitor_anonymous_id:${this.options.appId}`;
+    try {
+      const existing = window.localStorage.getItem(storageKey);
+      if (existing) {
+        return existing;
+      }
+
+      const created = createId('anon');
+      window.localStorage.setItem(storageKey, created);
+      return created;
+    } catch {
+      return createId('anon');
+    }
   }
 }
 

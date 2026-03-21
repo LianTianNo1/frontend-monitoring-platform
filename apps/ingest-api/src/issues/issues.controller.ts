@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, NotFoundException, Param, Patch, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Inject, NotFoundException, Param, Patch, Query } from '@nestjs/common';
 import type { MonitorQueryFilters } from '@monitor/shared';
 import { IssuesService } from './issues.service';
 
@@ -27,5 +27,10 @@ export class IssuesController {
     @Body() body: { status?: 'open' | 'resolved' | 'ignored'; assignee?: string | null },
   ) {
     return this.issuesService.update(id, body);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.issuesService.remove(id);
   }
 }

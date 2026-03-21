@@ -341,11 +341,16 @@ export function ReplaysPage() {
   const [iframeScale, setIframeScale] = useState(1);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const stageViewportRef = useRef<HTMLDivElement | null>(null);
   const currentEvent = useMemo(() => detail.data?.events[cursor] ?? null, [detail.data, cursor]);
   const viewState = useMemo(
     () => (detail.data ? deriveViewState(detail.data.events, cursor) : null),
     [detail.data, cursor],
   );
+  const viewportWidth = Math.max(320, viewState?.viewport.width || 1280);
+  const viewportHeight = Math.max(240, viewState?.viewport.height || 720);
+  const scaledViewportWidth = Math.max(320, Math.round(viewportWidth * iframeScale));
+  const scaledViewportHeight = Math.max(240, Math.round(viewportHeight * iframeScale));
   const replayEvents = detail.data?.events ?? [];
   const nearbyEvents = useMemo(() => {
     if (!replayEvents.length || !currentEvent) {
@@ -470,13 +475,13 @@ export function ReplaysPage() {
   }, [viewState, currentEvent]);
 
   useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage || !viewState?.viewport.width || !viewState.viewport.height) {
+    const stageViewport = stageViewportRef.current;
+    if (!stageViewport || !viewState?.viewport.width || !viewState.viewport.height) {
       setIframeScale(1);
       return;
     }
 
-    const availableWidth = stage.clientWidth - 16;
+    const availableWidth = stageViewport.clientWidth - 8;
     const availableHeight = 480;
     const scale = Math.min(
       1,
@@ -526,48 +531,67 @@ export function ReplaysPage() {
                         <p className="browser-label">
                           DOM Snapshot {viewState.viewport.width > 0 ? `${viewState.viewport.width}x${viewState.viewport.height}` : ''}
                         </p>
-                        <div className="dom-preview-stage" ref={stageRef}>
-                          <iframe
-                            className="dom-preview-frame"
-                            ref={iframeRef}
-                            style={{
-                              width: `${Math.max(320, viewState.viewport.width || 1280)}px`,
-                              height: `${Math.max(240, viewState.viewport.height || 720)}px`,
-                              transform: `scale(${iframeScale})`,
-                              transformOrigin: 'top left',
-                            }}
-                            title="Replay DOM Preview"
-                          />
-                          {pointerTrail.map((point, index) => (
-                            <div
-                              className="pointer-trail-dot"
-                              key={`${point.x}-${point.y}-${index}`}
-                              style={{
-                                left: `${Math.max(2, Math.min(96, (point.x / Math.max(1, viewState.viewport.width || 1280)) * 100))}%`,
-                                top: `${Math.max(2, Math.min(96, (point.y / Math.max(1, viewState.viewport.height || 720)) * 100))}%`,
-                                opacity: Math.max(0.2, (index + 1) / pointerTrail.length),
-                              }}
-                            />
-                          ))}
-                          {targetBox ? (
-                            <div
-                              className={currentEvent?.type === 'mouse_interaction' ? 'target-outline target-outline-click' : 'target-outline'}
-                              style={{
-                                left: `${targetBox.left}%`,
-                                top: `${targetBox.top}%`,
-                                width: `${Math.max(targetBox.width, 2)}%`,
-                                height: `${Math.max(targetBox.height, 2)}%`,
-                              }}
-                            />
-                          ) : null}
+                        <div className="dom-preview-viewport" ref={stageViewportRef}>
                           <div
-                            className={currentEvent?.type === 'mouse_interaction' ? 'pointer-dot pointer-dot-click' : 'pointer-dot'}
+                            className="dom-preview-stage"
+                            ref={stageRef}
                             style={{
-                              left: `${Math.max(2, Math.min(96, (viewState.pointer.x / Math.max(1, viewState.viewport.width || 1280)) * 100))}%`,
-                              top: `${Math.max(2, Math.min(96, (viewState.pointer.y / Math.max(1, viewState.viewport.height || 720)) * 100))}%`,
+                              width: `${scaledViewportWidth}px`,
+                              height: `${scaledViewportHeight}px`,
                             }}
-                          />
-                          {viewState.pointer.target ? <div className="target-badge">{viewState.pointer.target}</div> : null}
+                          >
+                            <iframe
+                              className="dom-preview-frame"
+                              ref={iframeRef}
+                              style={{
+                                width: `${viewportWidth}px`,
+                                height: `${viewportHeight}px`,
+                                transform: `scale(${iframeScale})`,
+                                transformOrigin: 'top left',
+                              }}
+                              title="Replay DOM Preview"
+                            />
+                            <div
+                              className="dom-preview-overlay"
+                              style={{
+                                width: `${viewportWidth}px`,
+                                height: `${viewportHeight}px`,
+                                transform: `scale(${iframeScale})`,
+                                transformOrigin: 'top left',
+                              }}
+                            >
+                              {pointerTrail.map((point, index) => (
+                                <div
+                                  className="pointer-trail-dot"
+                                  key={`${point.x}-${point.y}-${index}`}
+                                  style={{
+                                    left: `${Math.max(0, Math.min(viewportWidth, point.x))}px`,
+                                    top: `${Math.max(0, Math.min(viewportHeight, point.y))}px`,
+                                    opacity: Math.max(0.2, (index + 1) / pointerTrail.length),
+                                  }}
+                                />
+                              ))}
+                              {targetBox ? (
+                                <div
+                                  className={currentEvent?.type === 'mouse_interaction' ? 'target-outline target-outline-click' : 'target-outline'}
+                                  style={{
+                                    left: `${(targetBox.left / 100) * viewportWidth}px`,
+                                    top: `${(targetBox.top / 100) * viewportHeight}px`,
+                                    width: `${Math.max((targetBox.width / 100) * viewportWidth, 8)}px`,
+                                    height: `${Math.max((targetBox.height / 100) * viewportHeight, 8)}px`,
+                                  }}
+                                />
+                              ) : null}
+                              <div
+                                className={currentEvent?.type === 'mouse_interaction' ? 'pointer-dot pointer-dot-click' : 'pointer-dot'}
+                                style={{
+                                  left: `${Math.max(0, Math.min(viewportWidth, viewState.pointer.x))}px`,
+                                  top: `${Math.max(0, Math.min(viewportHeight, viewState.pointer.y))}px`,
+                                }}
+                              />
+                              {viewState.pointer.target ? <div className="target-badge">{viewState.pointer.target}</div> : null}
+                            </div>
+                          </div>
                         </div>
                       </div>
                     ) : null}
@@ -606,7 +630,13 @@ export function ReplaysPage() {
               />
             </div>
           ) : (
-            <span>回放画布预留区</span>
+            <div className="replay-empty-state">
+              <div className="replay-empty-card">
+                <p className="eyebrow">Session Replay</p>
+                <strong>选择右侧一条回放开始预览</strong>
+                <p>这里会展示页面快照、鼠标轨迹、点击高亮和事件明细。</p>
+              </div>
+            </div>
           )}
         </div>
         <div className="timeline">

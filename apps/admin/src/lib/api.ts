@@ -83,6 +83,15 @@ export function updateIssue(id: string, input: { status?: 'open' | 'resolved' | 
   });
 }
 
+export function deleteIssue(id: string) {
+  return fetch(`${API_BASE_URL}/issues/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  }).then(async (response) => {
+    if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+    return response.json();
+  });
+}
+
 export function fetchReleases() {
   return request<ReleaseSummary[]>('/releases');
 }

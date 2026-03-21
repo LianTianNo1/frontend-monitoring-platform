@@ -112,6 +112,56 @@ function parseStringArray(value: unknown): string[] {
   return [];
 }
 
+function formatDateTime(value: string | Date) {
+  const date = value instanceof Date ? value : new Date(value);
+  const pad = (input: number) => String(input).padStart(2, '0');
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function parseBrowserName(userAgent: string) {
+  if (!userAgent) {
+    return 'Unknown Browser';
+  }
+
+  const rules: Array<[RegExp, string]> = [
+    [/edg\/(\d+)/i, 'Edge'],
+    [/chrome\/(\d+)/i, 'Chrome'],
+    [/firefox\/(\d+)/i, 'Firefox'],
+    [/version\/(\d+).+safari/i, 'Safari'],
+  ];
+
+  for (const [pattern, name] of rules) {
+    const match = userAgent.match(pattern);
+    if (match) {
+      return `${name} ${match[1]}`;
+    }
+  }
+
+  return 'Unknown Browser';
+}
+
+function getEventAnonymousId(row: EventRow) {
+  const user = parseJsonValue<Record<string, unknown> | null>(row.user_json, null);
+  if (user && typeof user === 'object') {
+    const userId = user.id;
+    const anonymousId = user.anonymousId;
+    const email = user.email;
+    const username = user.username;
+    if (typeof userId === 'string' && userId) return userId;
+    if (typeof anonymousId === 'string' && anonymousId) return anonymousId;
+    if (typeof email === 'string' && email) return email;
+    if (typeof username === 'string' && username) return username;
+  }
+
+  return row.session_id;
+}
+
+function getBrowserFromRow(row: EventRow) {
+  const tags = parseJsonValue<Record<string, unknown> | null>(row.tags_json, null);
+  const userAgent = tags && typeof tags.browserUserAgent === 'string' ? tags.browserUserAgent : '';
+  return parseBrowserName(userAgent);
+}
+
 type ReplayRow = RowDataPacket & {
   segment_id: string;
   session_id: string;
@@ -232,7 +282,13 @@ export class MysqlStoreService implements OnModuleInit {
       `SELECT COUNT(*) AS count FROM monitor_events ${whereClause} ${whereClause ? 'AND' : 'WHERE'} level = 'error'`,
     );
     const [userResult] = await this.pool.query(
-      `SELECT COUNT(DISTINCT session_id) AS count FROM monitor_events ${whereClause}`,
+      `SELECT COUNT(DISTINCT COALESCE(
+        JSON_UNQUOTE(JSON_EXTRACT(user_json, '$.id')),
+        JSON_UNQUOTE(JSON_EXTRACT(user_json, '$.anonymousId')),
+        JSON_UNQUOTE(JSON_EXTRACT(user_json, '$.email')),
+        JSON_UNQUOTE(JSON_EXTRACT(user_json, '$.username')),
+        session_id
+      )) AS count FROM monitor_events ${whereClause}`,
     );
     const [replayResult] = await this.pool.query(
       'SELECT COUNT(*) AS count FROM monitor_replays',
@@ -339,7 +395,7 @@ export class MysqlStoreService implements OnModuleInit {
 
       if (existing) {
         existing.count += 1;
-        existing.lastSeenAt = new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false });
+        existing.lastSeenAt = formatDateTime(String(row.timestamp));
         continue;
       }
 
@@ -351,8 +407,8 @@ export class MysqlStoreService implements OnModuleInit {
         level: 'P1',
         fingerprint: key,
         environment: row.env_name ?? 'prod',
-        browser: 'Unknown Browser',
-        lastSeenAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+        browser: getBrowserFromRow(row),
+        lastSeenAt: formatDateTime(String(row.timestamp)),
         status: 'open',
         assignee: null,
         isRegression: false,
@@ -422,8 +478,8 @@ export class MysqlStoreService implements OnModuleInit {
       level: 'P1',
       fingerprint,
       environment: row.env_name ?? 'prod',
-      browser: 'Unknown Browser',
-      lastSeenAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+      browser: getBrowserFromRow(row),
+      lastSeenAt: formatDateTime(String(row.timestamp)),
       status: meta?.status ?? 'open',
       assignee: meta?.assignee ?? null,
       isRegression: meta ? meta.status === 'resolved' && new Date(row.timestamp).getTime() > new Date(meta.updated_at).getTime() : false,
@@ -431,7 +487,7 @@ export class MysqlStoreService implements OnModuleInit {
       stack,
       mappedFrames,
       latestEventId: row.event_id,
-      latestOccurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+      latestOccurredAt: formatDateTime(String(row.timestamp)),
       samplePayload: payload,
       breadcrumbs: parseJsonValue(row.breadcrumbs_json, []),
       replay,
@@ -458,6 +514,29 @@ export class MysqlStoreService implements OnModuleInit {
     return this.getIssueDetail(issueId);
   }
 
+  async deleteIssue(issueId: string) {
+    const detail = await this.getIssueDetail(issueId);
+    if (!detail) {
+      return null;
+    }
+
+    await this.pool.execute(
+      `DELETE FROM monitor_events
+       WHERE type = 'js_error'
+         AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.message')) = ?
+         AND url LIKE ?`,
+      [detail.title, `%${detail.page}`],
+    );
+
+    await this.pool.execute('DELETE FROM monitor_issue_meta WHERE fingerprint = ?', [issueId]);
+
+    return {
+      deleted: true,
+      issueId,
+      deletedEvents: detail.count,
+    };
+  }
+
   async getReplays(): Promise<ReplaySummary[]> {
     return this.getReplaysWithFilters({});
   }
@@ -481,7 +560,7 @@ export class MysqlStoreService implements OnModuleInit {
         userLabel: row.session_id,
         page: String(events[0]?.href ?? '/'),
         duration: `${Math.max(0, Math.round((new Date(row.ended_at).getTime() - new Date(row.started_at).getTime()) / 1000))}s`,
-        occurredAt: new Date(row.started_at).toLocaleString('zh-CN', { hour12: false }),
+        occurredAt: formatDateTime(String(row.started_at)),
         highlight: `录制到 ${events.length} 条回放事件`,
       };
     });
@@ -505,7 +584,7 @@ export class MysqlStoreService implements OnModuleInit {
       userLabel: row.session_id,
       page: String(events[0]?.href ?? '/'),
       duration: `${Math.max(0, Math.round((new Date(row.ended_at).getTime() - new Date(row.started_at).getTime()) / 1000))}s`,
-      occurredAt: new Date(row.started_at).toLocaleString('zh-CN', { hour12: false }),
+      occurredAt: formatDateTime(String(row.started_at)),
       highlight: `录制到 ${events.length} 条回放事件`,
       events: events.map((event, index) => {
         const normalized = this.normalizeReplayEvent(event);
@@ -636,7 +715,7 @@ export class MysqlStoreService implements OnModuleInit {
         release: row.release_name,
         env: row.env_name,
         url: row.url,
-        occurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+        occurredAt: formatDateTime(String(row.timestamp)),
         timestamp: new Date(row.timestamp).getTime(),
         payloadPreview,
       };
@@ -666,7 +745,7 @@ export class MysqlStoreService implements OnModuleInit {
       release: row.release_name,
       env: row.env_name,
       url: row.url,
-      occurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+      occurredAt: formatDateTime(String(row.timestamp)),
       timestamp: new Date(row.timestamp).getTime(),
       payloadPreview: JSON.stringify(payload).slice(0, 180),
       traceId: row.trace_id,
@@ -710,7 +789,7 @@ export class MysqlStoreService implements OnModuleInit {
       version: row.version,
       dist: row.dist,
       fileCount: Number(row.file_count),
-      createdAt: new Date(row.created_at).toLocaleString('zh-CN', { hour12: false }),
+      createdAt: formatDateTime(String(row.created_at)),
     }));
   }
 
@@ -813,11 +892,11 @@ export class MysqlStoreService implements OnModuleInit {
     return [];
   }
 
-  private async getIssueSamples(message: string, url: string) {
+  private async getIssueSamples(message: string, urlOrPath: string, allowPathnameMatch = false) {
     const [result] = await this.pool.query(
       `SELECT event_id, session_id, timestamp, payload_json
        FROM monitor_events
-       WHERE type = 'js_error' AND url = ${this.escape(url)}
+       WHERE type = 'js_error' AND ${allowPathnameMatch ? `url LIKE ${this.escape(`%${urlOrPath}`)}` : `url = ${this.escape(urlOrPath)}`}
        ORDER BY timestamp DESC
        LIMIT 10`,
     );
@@ -833,7 +912,7 @@ export class MysqlStoreService implements OnModuleInit {
         const payload = parseJsonValue<Record<string, unknown>>(row.payload_json, {});
         return {
           eventId: row.event_id,
-          occurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+          occurredAt: formatDateTime(String(row.timestamp)),
           sessionId: row.session_id,
           message: String(payload.message ?? message),
         };
@@ -862,7 +941,7 @@ export class MysqlStoreService implements OnModuleInit {
         release: row.release_name,
         env: row.env_name,
         url: row.url,
-        occurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+        occurredAt: formatDateTime(String(row.timestamp)),
         timestamp: new Date(row.timestamp).getTime(),
         payloadPreview: JSON.stringify(payload).slice(0, 180),
       };
@@ -917,7 +996,7 @@ export class MysqlStoreService implements OnModuleInit {
       userLabel: row.session_id,
       page: String(events[0]?.href ?? '/'),
       duration: `${Math.max(0, Math.round((new Date(row.ended_at).getTime() - new Date(row.started_at).getTime()) / 1000))}s`,
-      occurredAt: new Date(row.started_at).toLocaleString('zh-CN', { hour12: false }),
+      occurredAt: formatDateTime(String(row.started_at)),
       highlight: `录制到 ${events.length} 条回放事件`,
     };
   }

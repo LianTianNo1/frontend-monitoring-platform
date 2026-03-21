@@ -20,6 +20,7 @@ export type MonitorUser = {
   id?: string;
   email?: string;
   username?: string;
+  anonymousId?: string;
 };
 
 export type Breadcrumb = {
