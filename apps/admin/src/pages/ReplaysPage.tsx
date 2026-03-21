@@ -64,7 +64,9 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
     return null;
   }
 
-  const snapshotEvent = detail.events.find((event) => event.type === 'dom_snapshot');
+  const snapshotEvent = [...detail.events.slice(0, cursor + 1)]
+    .reverse()
+    .find((event) => event.type === 'dom_snapshot');
   if (!snapshotEvent) {
     return null;
   }
