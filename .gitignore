@@ -10,3 +10,4 @@ coverage
 .env.*
 pnpm-lock.yaml
 apps/ingest-api/data/*.sqlite
+*.tsbuildinfo

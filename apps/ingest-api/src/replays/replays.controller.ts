@@ -1,9 +1,9 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Inject } from '@nestjs/common';
 import { ReplaysService } from './replays.service';
 
 @Controller('api/replays')
 export class ReplaysController {
-  constructor(private readonly replaysService: ReplaysService) {}
+  constructor(@Inject(ReplaysService) private readonly replaysService: ReplaysService) {}
 
   @Get()
   list() {

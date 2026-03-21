@@ -40,6 +40,24 @@ export default function App() {
     }
   }
 
+  function triggerXhrRequest() {
+    setStatus('触发 XHR 请求中...');
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', 'http://localhost:3001/api/projects');
+    xhr.onloadend = () => {
+      setStatus('已触发 XHR 请求');
+    };
+    xhr.send();
+  }
+
+  function triggerResourceError() {
+    setStatus('触发资源加载失败...');
+    const script = document.createElement('script');
+    script.src = 'http://localhost:3001/does-not-exist.js';
+    document.body.appendChild(script);
+    setStatus('已尝试加载不存在资源');
+  }
+
   function triggerError() {
     setStatus('正在上报手动异常...');
     try {
@@ -94,6 +112,8 @@ export default function App() {
         <button onClick={triggerError}>触发 JS Error</button>
         <button onClick={() => void triggerFetchSuccess()}>触发成功请求</button>
         <button onClick={() => void triggerFetchFailure()}>触发失败请求</button>
+        <button onClick={triggerXhrRequest}>触发 XHR 请求</button>
+        <button onClick={triggerResourceError}>触发资源错误</button>
         <button onClick={flushReplay}>刷新 Replay 分片</button>
       </section>
 

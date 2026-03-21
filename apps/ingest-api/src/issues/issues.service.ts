@@ -1,9 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { MysqlStoreService } from '../storage/mysql-store.service';
 
 @Injectable()
 export class IssuesService {
-  constructor(private readonly mysqlStoreService: MysqlStoreService) {}
+  constructor(@Inject(MysqlStoreService) private readonly mysqlStoreService: MysqlStoreService) {}
 
   list() {
     return this.mysqlStoreService.getIssues();

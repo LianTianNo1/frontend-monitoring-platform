@@ -3,11 +3,13 @@ export type MonitorEventType =
   | 'promise_error'
   | 'resource_error'
   | 'http'
+  | 'xhr'
   | 'performance'
   | 'route_change'
   | 'page_view'
   | 'user_action'
   | 'form'
+  | 'form_field'
   | 'replay_snapshot'
   | 'replay_incremental'
   | 'custom';

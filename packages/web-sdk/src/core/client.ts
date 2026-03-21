@@ -10,7 +10,9 @@ import {
   type MonitorUser,
 } from '@monitor/shared';
 import { createReplayEngine } from '@monitor/replay-engine';
+import { registerActionCollector } from '../collectors/action';
 import { registerErrorCollector } from '../collectors/error';
+import { registerFormCollector } from '../collectors/form';
 import { registerHttpCollector } from '../collectors/http';
 import { registerPerformanceCollector } from '../collectors/performance';
 import { registerRouteCollector } from '../collectors/route';
@@ -56,6 +58,8 @@ export class MonitorClient {
     registerHttpCollector(this);
     registerRouteCollector(this);
     registerPerformanceCollector(this);
+    registerActionCollector(this);
+    registerFormCollector(this);
     this.replayEngine.start();
     this.scheduleFlush();
   }

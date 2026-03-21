@@ -1,10 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { Envelope, ReplaySegment } from '@monitor/shared';
 import { MysqlStoreService } from '../storage/mysql-store.service';
 
 @Injectable()
 export class IngestService {
-  constructor(private readonly mysqlStoreService: MysqlStoreService) {}
+  constructor(@Inject(MysqlStoreService) private readonly mysqlStoreService: MysqlStoreService) {}
 
   async ingestEnvelope(body: Envelope) {
     await this.mysqlStoreService.appendEnvelope(body);

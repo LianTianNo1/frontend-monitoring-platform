@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Post } from '@nestjs/common';
 import type { Envelope, ReplaySegment } from '@monitor/shared';
 import { IngestService } from './ingest.service';
 
 @Controller('api')
 export class IngestController {
-  constructor(private readonly ingestService: IngestService) {}
+  constructor(@Inject(IngestService) private readonly ingestService: IngestService) {}
 
   @Post('ingest/envelope')
   ingestEnvelope(@Body() body: Envelope) {

@@ -1,5 +1,17 @@
 import type { MonitorClient } from '../core/client';
 
+function resolveRequestUrl(input: RequestInfo | URL) {
+  if (typeof input === 'string') {
+    return input;
+  }
+
+  if (input instanceof URL) {
+    return input.toString();
+  }
+
+  return input.url;
+}
+
 export function registerHttpCollector(client: MonitorClient) {
   if (typeof window.fetch !== 'function') {
     return;
@@ -8,14 +20,22 @@ export function registerHttpCollector(client: MonitorClient) {
   const originalFetch = window.fetch.bind(window);
   window.fetch = async (...args) => {
     const startedAt = Date.now();
+    const url = resolveRequestUrl(args[0]);
 
     try {
       const response = await originalFetch(...args);
+      client.addBreadcrumb({
+        type: 'http.fetch',
+        category: 'network',
+        message: `${response.status} ${url}`,
+        data: { duration: Date.now() - startedAt },
+      });
+
       client.pushEvent({
         type: 'http',
         level: response.ok ? 'info' : 'warning',
         payload: {
-          url: String(args[0]),
+          url,
           status: response.status,
           duration: Date.now() - startedAt,
           ok: response.ok,
@@ -25,10 +45,55 @@ export function registerHttpCollector(client: MonitorClient) {
     } catch (error) {
       client.captureException(error, {
         source: 'fetch',
-        url: String(args[0]),
+        url,
         duration: Date.now() - startedAt,
       });
       throw error;
     }
   };
+
+  const OriginalXHR = window.XMLHttpRequest;
+  if (typeof OriginalXHR === 'function') {
+    const open = OriginalXHR.prototype.open;
+    const send = OriginalXHR.prototype.send;
+
+    OriginalXHR.prototype.open = function (
+      method: string,
+      url: string | URL,
+      async?: boolean,
+      username?: string | null,
+      password?: string | null,
+    ) {
+      Reflect.set(this, '__monitor_method__', method);
+      Reflect.set(this, '__monitor_url__', String(url));
+      return open.call(this, method, url, async ?? true, username ?? null, password ?? null);
+    };
+
+    OriginalXHR.prototype.send = function (body?: Document | XMLHttpRequestBodyInit | null) {
+      const startedAt = Date.now();
+      const onLoadEnd = () => {
+        const requestUrl = String(Reflect.get(this, '__monitor_url__') ?? 'unknown');
+        client.pushEvent({
+          type: 'xhr',
+          level: this.status >= 400 ? 'warning' : 'info',
+          payload: {
+            url: requestUrl,
+            method: String(Reflect.get(this, '__monitor_method__') ?? 'GET'),
+            status: this.status,
+            duration: Date.now() - startedAt,
+          },
+        });
+
+        client.addBreadcrumb({
+          type: 'http.xhr',
+          category: 'network',
+          message: `${this.status} ${requestUrl}`,
+          data: { duration: Date.now() - startedAt },
+        });
+      };
+
+      this.addEventListener('loadend', onLoadEnd, { once: true });
+      return send.call(this, body ?? null);
+    };
+  }
 }

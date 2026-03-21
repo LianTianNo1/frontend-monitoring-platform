@@ -80,7 +80,7 @@ pnpm dev:worker
 - `startReplay`
 - `stopReplay`
 - `flush`
-- 自动采集 error / unhandledrejection / fetch / route / performance
+- 自动采集 error / unhandledrejection / fetch / xhr / route / performance / click / form field / resource error
 
 ### API
 

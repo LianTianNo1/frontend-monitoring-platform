@@ -18,6 +18,12 @@ export function registerErrorCollector(client: MonitorClient) {
       payload: {
         source: 'resource',
         tagName: (event.target as HTMLElement | null)?.tagName,
+        currentSrc:
+          event.target instanceof HTMLImageElement
+            ? event.target.currentSrc || event.target.src
+            : event.target instanceof HTMLScriptElement
+              ? event.target.src
+              : undefined,
       },
     });
   }, true);
