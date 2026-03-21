@@ -16,6 +16,12 @@ export function registerRouteCollector(client: MonitorClient) {
         url: window.location.href,
       },
     });
+
+    client.recordReplayEvent({
+      type: 'route',
+      action: type,
+      href: window.location.href,
+    });
   };
 
   const wrapHistory = (method: 'pushState' | 'replaceState') => {

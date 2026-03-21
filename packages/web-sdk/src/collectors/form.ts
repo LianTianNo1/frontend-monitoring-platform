@@ -39,6 +39,13 @@ export function registerFormCollector(client: MonitorClient) {
           empty: !target.value,
         },
       });
+
+      client.recordReplayEvent({
+        type: 'form_field',
+        formId: resolveFormId(target.form),
+        fieldName: target.name || target.id || 'unknown-field',
+        value: !target.value ? '' : '***',
+      });
     },
     true,
   );

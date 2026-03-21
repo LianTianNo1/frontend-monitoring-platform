@@ -11,12 +11,23 @@ function deriveViewState(events: ReplayDetail['events'], cursor: number) {
     status: 'Idle',
     lastAction: '等待事件',
     network: 'No recent request',
+    domHtml: '',
+    viewport: { width: 0, height: 0 },
   };
 
   for (const event of events.slice(0, cursor + 1)) {
     const payload = event.payload;
     if (typeof payload.href === 'string') {
       state.route = payload.href;
+    }
+
+    if ((event.type === 'dom_snapshot' || event.type === 'dom_mutation') && typeof payload.html === 'string') {
+      state.domHtml = payload.html;
+      state.viewport = {
+        width: Number((payload.viewport as { width?: number } | undefined)?.width ?? 0),
+        height: Number((payload.viewport as { height?: number } | undefined)?.height ?? 0),
+      };
+      state.status = event.type === 'dom_snapshot' ? 'Initial snapshot' : 'DOM updated';
     }
 
     if (event.type === 'click') {
@@ -109,6 +120,14 @@ export function ReplaysPage() {
                       <div className="browser-card browser-card-accent">Checkout CTA</div>
                       <div className="browser-card">Form area</div>
                     </div>
+                    {viewState.domHtml ? (
+                      <div className="dom-preview-shell">
+                        <p className="browser-label">
+                          DOM Snapshot {viewState.viewport.width > 0 ? `${viewState.viewport.width}x${viewState.viewport.height}` : ''}
+                        </p>
+                        <iframe className="dom-preview-frame" srcDoc={viewState.domHtml} title="Replay DOM Preview" />
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               ) : null}

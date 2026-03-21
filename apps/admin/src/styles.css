@@ -415,6 +415,19 @@ a {
   background: linear-gradient(135deg, rgba(140, 109, 40, 0.2), rgba(126, 217, 255, 0.1));
 }
 
+.dom-preview-shell {
+  display: grid;
+  gap: 10px;
+}
+
+.dom-preview-frame {
+  width: 100%;
+  min-height: 240px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: white;
+}
+
 .player-event {
   padding: 16px;
   min-height: 120px;

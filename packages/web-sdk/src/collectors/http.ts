@@ -41,6 +41,12 @@ export function registerHttpCollector(client: MonitorClient) {
           ok: response.ok,
         },
       });
+      client.recordReplayEvent({
+        type: 'http',
+        url,
+        status: response.status,
+        duration: Date.now() - startedAt,
+      });
       return response;
     } catch (error) {
       client.captureException(error, {
@@ -82,6 +88,13 @@ export function registerHttpCollector(client: MonitorClient) {
             status: this.status,
             duration: Date.now() - startedAt,
           },
+        });
+        client.recordReplayEvent({
+          type: 'xhr',
+          url: requestUrl,
+          method: String(Reflect.get(this, '__monitor_method__') ?? 'GET'),
+          status: this.status,
+          duration: Date.now() - startedAt,
         });
 
         client.addBreadcrumb({
