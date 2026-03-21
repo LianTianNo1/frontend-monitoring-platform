@@ -34,6 +34,12 @@ export function registerConsoleCollector(client: MonitorClient) {
         });
       }
 
+      client.recordReplayEvent({
+        type: 'console',
+        level,
+        args: args.map((item) => String(item)),
+      });
+
       original(...args);
     };
   });

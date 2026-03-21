@@ -420,12 +420,45 @@ a {
   gap: 10px;
 }
 
+.dom-preview-stage {
+  position: relative;
+}
+
 .dom-preview-frame {
   width: 100%;
   min-height: 240px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
   background: white;
+}
+
+.pointer-dot,
+.target-badge,
+.debug-panel {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+}
+
+.pointer-dot {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  margin-top: -7px;
+  border-radius: 999px;
+  background: rgba(255, 120, 120, 0.85);
+  box-shadow: 0 0 0 6px rgba(255, 120, 120, 0.14);
+  pointer-events: none;
+}
+
+.target-badge {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 8px 10px;
+  background: rgba(7, 17, 25, 0.82);
+  color: #eff5f8;
+  font-size: 12px;
 }
 
 .player-event {
@@ -461,6 +494,22 @@ a {
 .event-stream-item-active {
   border-color: rgba(126, 217, 255, 0.5);
   background: rgba(126, 217, 255, 0.08);
+}
+
+.debug-panels {
+  display: grid;
+  gap: 10px;
+}
+
+.debug-panel {
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.debug-panel p {
+  margin: 8px 0 0;
+  color: rgba(239, 245, 248, 0.72);
+  word-break: break-word;
 }
 
 .issue-timeline {

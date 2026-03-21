@@ -13,6 +13,11 @@ function deriveViewState(events: ReplayDetail['events'], cursor: number) {
     network: 'No recent request',
     domHtml: '',
     viewport: { width: 0, height: 0 },
+    pointer: { x: 0, y: 0, target: '' },
+    highlightedTarget: '',
+    networkLogs: [] as string[],
+    consoleLogs: [] as string[],
+    breadcrumbs: [] as string[],
   };
 
   for (const event of events.slice(0, cursor + 1)) {
@@ -33,16 +38,42 @@ function deriveViewState(events: ReplayDetail['events'], cursor: number) {
     if (event.type === 'click') {
       state.lastAction = `Click ${String(payload.target ?? 'unknown target')}`;
       state.status = 'User interaction';
+      state.highlightedTarget = String(payload.target ?? 'unknown target');
+      state.pointer = {
+        x: Number(payload.x ?? state.pointer.x),
+        y: Number(payload.y ?? state.pointer.y),
+        target: String(payload.target ?? state.pointer.target),
+      };
+    }
+
+    if (event.type === 'pointer_move') {
+      state.pointer = {
+        x: Number(payload.x ?? 0),
+        y: Number(payload.y ?? 0),
+        target: String(payload.target ?? 'unknown'),
+      };
     }
 
     if (event.type === 'http' || event.type === 'xhr') {
       state.network = `${String(payload.method ?? 'GET')} ${String(payload.url ?? 'unknown')} (${String(payload.status ?? '-')})`;
       state.status = Number(payload.status ?? 200) >= 400 ? 'Request warning' : 'Network success';
+      state.networkLogs.unshift(state.network);
+      state.networkLogs = state.networkLogs.slice(0, 5);
     }
 
     if (event.type === 'js_error' || event.type === 'resource_error') {
       state.status = 'Error captured';
       state.lastAction = String(payload.message ?? payload.tagName ?? event.label);
+    }
+
+    if (event.type === 'console') {
+      state.consoleLogs.unshift(`${String(payload.level ?? 'log')}: ${((payload.args as string[] | undefined) ?? []).join(' ')}`);
+      state.consoleLogs = state.consoleLogs.slice(0, 5);
+    }
+
+    if (event.type === 'route' || event.type === 'form_field' || event.type === 'click' || event.type === 'http' || event.type === 'xhr') {
+      state.breadcrumbs.unshift(`${event.type}: ${event.label}`);
+      state.breadcrumbs = state.breadcrumbs.slice(0, 6);
     }
   }
 
@@ -125,7 +156,17 @@ export function ReplaysPage() {
                         <p className="browser-label">
                           DOM Snapshot {viewState.viewport.width > 0 ? `${viewState.viewport.width}x${viewState.viewport.height}` : ''}
                         </p>
-                        <iframe className="dom-preview-frame" srcDoc={viewState.domHtml} title="Replay DOM Preview" />
+                        <div className="dom-preview-stage">
+                          <iframe className="dom-preview-frame" srcDoc={viewState.domHtml} title="Replay DOM Preview" />
+                          <div
+                            className="pointer-dot"
+                            style={{
+                              left: `${Math.max(2, Math.min(96, (viewState.pointer.x / Math.max(1, viewState.viewport.width || 1280)) * 100))}%`,
+                              top: `${Math.max(2, Math.min(96, (viewState.pointer.y / Math.max(1, viewState.viewport.height || 720)) * 100))}%`,
+                            }}
+                          />
+                          {viewState.highlightedTarget ? <div className="target-badge">{viewState.highlightedTarget}</div> : null}
+                        </div>
                       </div>
                     ) : null}
                   </div>
@@ -160,6 +201,28 @@ export function ReplaysPage() {
             </div>
           ))}
           {!loading && !error && !replays?.length ? <p className="status-message">暂无 Replay 数据。</p> : null}
+          {viewState ? (
+            <div className="debug-panels">
+              <div className="debug-panel">
+                <strong>Network</strong>
+                {(viewState.networkLogs.length ? viewState.networkLogs : ['暂无网络事件']).map((item) => (
+                  <p key={item}>{item}</p>
+                ))}
+              </div>
+              <div className="debug-panel">
+                <strong>Console</strong>
+                {(viewState.consoleLogs.length ? viewState.consoleLogs : ['暂无 console 事件']).map((item) => (
+                  <p key={item}>{item}</p>
+                ))}
+              </div>
+              <div className="debug-panel">
+                <strong>Breadcrumb</strong>
+                {(viewState.breadcrumbs.length ? viewState.breadcrumbs : ['暂无 breadcrumb']).map((item) => (
+                  <p key={item}>{item}</p>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {detail.data?.events?.length ? (
             <div className="event-stream-list">
               {detail.data.events.map((event, index) => (

@@ -14,6 +14,8 @@ function getTargetDescriptor(target: EventTarget | null) {
 }
 
 export function registerActionCollector(client: MonitorClient) {
+  let lastMoveAt = 0;
+
   window.addEventListener(
     'click',
     (event) => {
@@ -34,6 +36,27 @@ export function registerActionCollector(client: MonitorClient) {
 
       client.recordReplayEvent({
         type: 'click',
+        target: getTargetDescriptor(event.target),
+        x: event instanceof MouseEvent ? event.clientX : 0,
+        y: event instanceof MouseEvent ? event.clientY : 0,
+      });
+    },
+    true,
+  );
+
+  window.addEventListener(
+    'mousemove',
+    (event) => {
+      const now = Date.now();
+      if (now - lastMoveAt < 120) {
+        return;
+      }
+
+      lastMoveAt = now;
+      client.recordReplayEvent({
+        type: 'pointer_move',
+        x: event.clientX,
+        y: event.clientY,
         target: getTargetDescriptor(event.target),
       });
     },
