@@ -1,9 +1,11 @@
 import type {
+  EventDetail,
   EventListItem,
   FormSummary,
   IssueSummary,
   OverviewMetrics,
   ProjectSummary,
+  ReleaseSummary,
   ReplaySummary,
 } from '@monitor/shared';
 
@@ -40,6 +42,35 @@ export function fetchForms() {
 
 export function fetchEvents() {
   return request<EventListItem[]>('/events');
+}
+
+export function fetchEventDetail(id: string) {
+  return request<EventDetail>(`/events/${id}`);
+}
+
+export function fetchReleases() {
+  return request<ReleaseSummary[]>('/releases');
+}
+
+export function uploadSourceMap(input: {
+  version: string;
+  dist?: string;
+  fileName: string;
+  content: string;
+}) {
+  return fetch(`${API_BASE_URL}/releases/sourcemaps`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(input),
+  }).then(async (response) => {
+    if (!response.ok) {
+      throw new Error(`Request failed: ${response.status}`);
+    }
+
+    return response.json();
+  });
 }
 
 export { API_BASE_URL };

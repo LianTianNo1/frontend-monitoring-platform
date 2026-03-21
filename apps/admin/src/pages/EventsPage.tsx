@@ -1,9 +1,15 @@
 import { SectionCard } from '@monitor/ui-kit';
+import { useState } from 'react';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
-import { fetchEvents } from '../lib/api';
+import { fetchEventDetail, fetchEvents } from '../lib/api';
 
 export function EventsPage() {
   const { data: events, loading, error } = usePollingApiQuery(fetchEvents);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const detail = usePollingApiQuery(
+    () => (selectedId ? fetchEventDetail(selectedId) : Promise.resolve(null)),
+    3000,
+  );
 
   return (
     <SectionCard
@@ -28,7 +34,7 @@ export function EventsPage() {
         </thead>
         <tbody>
           {(events ?? []).map((event) => (
-            <tr key={event.id}>
+            <tr className="clickable-row" key={event.id} onClick={() => setSelectedId(event.id)}>
               <td>{event.occurredAt}</td>
               <td>{event.type}</td>
               <td>{event.level}</td>
@@ -45,6 +51,28 @@ export function EventsPage() {
           ) : null}
         </tbody>
       </table>
+
+      {selectedId ? (
+        <div className="detail-drawer">
+          <div className="detail-header">
+            <h3>事件详情</h3>
+            <button onClick={() => setSelectedId(null)}>关闭</button>
+          </div>
+          {detail.error ? <p className="status-message error">详情加载失败: {detail.error}</p> : null}
+          {detail.loading ? <p className="status-message">详情加载中...</p> : null}
+          {detail.data ? (
+            <div className="detail-body">
+              <p><strong>ID:</strong> {detail.data.id}</p>
+              <p><strong>类型:</strong> {detail.data.type}</p>
+              <p><strong>等级:</strong> {detail.data.level}</p>
+              <p><strong>Session:</strong> {detail.data.sessionId}</p>
+              <p><strong>Trace:</strong> {detail.data.traceId}</p>
+              <p><strong>URL:</strong> {detail.data.url}</p>
+              <pre>{JSON.stringify(detail.data.payload, null, 2)}</pre>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </SectionCard>
   );
 }

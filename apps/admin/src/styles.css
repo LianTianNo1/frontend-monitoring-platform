@@ -238,6 +238,55 @@ a {
   color: rgba(239, 245, 248, 0.78);
 }
 
+.clickable-row {
+  cursor: pointer;
+}
+
+.clickable-row:hover {
+  background: rgba(126, 217, 255, 0.06);
+}
+
+.detail-drawer,
+.release-form input,
+.release-form textarea,
+.release-form button {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: rgba(9, 20, 29, 0.78);
+  color: #eff5f8;
+}
+
+.detail-drawer {
+  margin-top: 20px;
+  padding: 20px;
+}
+
+.detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.detail-body pre {
+  overflow: auto;
+  padding: 16px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.release-form {
+  display: grid;
+  gap: 12px;
+}
+
+.release-form input,
+.release-form textarea,
+.release-form button,
+.detail-header button {
+  padding: 12px 14px;
+}
+
 .milestone-list {
   margin: 0;
   padding-left: 18px;

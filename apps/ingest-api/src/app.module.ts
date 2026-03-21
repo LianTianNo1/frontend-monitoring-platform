@@ -11,6 +11,8 @@ import { ProjectsController } from './projects/projects.controller';
 import { ProjectsService } from './projects/projects.service';
 import { ReplaysController } from './replays/replays.controller';
 import { ReplaysService } from './replays/replays.service';
+import { ReleasesController } from './releases/releases.controller';
+import { ReleasesService } from './releases/releases.service';
 import { StorageModule } from './storage/storage.module';
 
 @Module({
@@ -18,6 +20,7 @@ import { StorageModule } from './storage/storage.module';
   controllers: [
     IngestController,
     EventsController,
+    ReleasesController,
     ProjectsController,
     IssuesController,
     ReplaysController,
@@ -26,6 +29,7 @@ import { StorageModule } from './storage/storage.module';
   providers: [
     IngestService,
     EventsService,
+    ReleasesService,
     ProjectsService,
     IssuesService,
     ReplaysService,

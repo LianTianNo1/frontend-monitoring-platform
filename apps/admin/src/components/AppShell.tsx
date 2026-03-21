@@ -8,6 +8,7 @@ const navItems = [
   { to: '/events', label: '事件流' },
   { to: '/replays', label: '回放' },
   { to: '/forms', label: '表单分析' },
+  { to: '/releases', label: '版本管理' },
 ];
 
 export function AppShell() {

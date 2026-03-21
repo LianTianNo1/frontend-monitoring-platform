@@ -8,4 +8,8 @@ export class EventsService {
   list() {
     return this.mysqlStoreService.getEvents();
   }
+
+  detail(id: string) {
+    return this.mysqlStoreService.getEventById(id);
+  }
 }

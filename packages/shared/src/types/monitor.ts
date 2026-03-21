@@ -122,6 +122,22 @@ export type EventListItem = {
   payloadPreview: string;
 };
 
+export type EventDetail = EventListItem & {
+  traceId: string;
+  user: MonitorUser | null;
+  tags: Record<string, string> | null;
+  breadcrumbs: Breadcrumb[];
+  payload: Record<string, unknown>;
+};
+
+export type ReleaseSummary = {
+  id: string;
+  version: string;
+  dist: string | null;
+  fileCount: number;
+  createdAt: string;
+};
+
 export type PersistedStore = {
   projects: ProjectSummary[];
   events: MonitorEvent[];

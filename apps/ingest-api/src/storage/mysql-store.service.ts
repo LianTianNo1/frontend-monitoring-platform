@@ -17,11 +17,13 @@ type Pool = {
 
 import type {
   Envelope,
+  EventDetail,
   EventListItem,
   FormSummary,
   IssueSummary,
   OverviewMetrics,
   ProjectSummary,
+  ReleaseSummary,
   ReplaySegment,
   ReplaySummary,
 } from '@monitor/shared';
@@ -68,6 +70,30 @@ function parseJsonValue<T>(value: unknown, fallback: T): T {
   return fallback;
 }
 
+function parseStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item));
+  }
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return [];
+    }
+
+    if (trimmed.startsWith('[')) {
+      return parseJsonValue<string[]>(trimmed, []);
+    }
+
+    return trimmed
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  return [];
+}
+
 type ReplayRow = RowDataPacket & {
   segment_id: string;
   session_id: string;
@@ -80,6 +106,14 @@ type FormRow = RowDataPacket & {
   form_id: string;
   status: 'submit_success' | 'submit_error';
   fields_json: string | null;
+};
+
+type ReleaseRow = RowDataPacket & {
+  id: number;
+  version: string;
+  dist: string | null;
+  file_count: number;
+  created_at: string;
 };
 
 const dbConfig = {
@@ -155,7 +189,7 @@ export class MysqlStoreService implements OnModuleInit {
     return rows.map((row: RowDataPacket) => ({
       id: String(row.id),
       name: String(row.name),
-      envs: JSON.parse(String(row.envs_json ?? '[]')) as string[],
+      envs: parseStringArray(row.envs_json),
       sampleRate: Number(row.sample_rate),
       replaySampleRate: Number(row.replay_sample_rate),
     }));
@@ -337,6 +371,76 @@ export class MysqlStoreService implements OnModuleInit {
     });
   }
 
+  async getEventById(eventId: string): Promise<EventDetail | null> {
+    const [result] = await this.pool.execute(
+      'SELECT * FROM monitor_events WHERE event_id = ? LIMIT 1',
+      [eventId],
+    );
+    const rows = result as EventRow[];
+    const row = rows[0];
+
+    if (!row) {
+      return null;
+    }
+
+    const payload = parseJsonValue<Record<string, unknown>>(row.payload_json, {});
+
+    return {
+      id: row.event_id,
+      type: row.type as EventDetail['type'],
+      level: row.level as EventDetail['level'],
+      appId: row.app_id,
+      sessionId: row.session_id,
+      release: row.release_name,
+      env: row.env_name,
+      url: row.url,
+      occurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+      payloadPreview: JSON.stringify(payload).slice(0, 180),
+      traceId: row.trace_id,
+      user: parseJsonValue(row.user_json, null),
+      tags: parseJsonValue(row.tags_json, null),
+      breadcrumbs: parseJsonValue(row.breadcrumbs_json, []),
+      payload,
+    };
+  }
+
+  async uploadSourceMap(input: {
+    version: string;
+    dist?: string;
+    fileName: string;
+    content: string;
+  }) {
+    await this.pool.execute(
+      `INSERT INTO monitor_releases (version, dist, file_name, content, created_at)
+       VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+      [input.version, input.dist ?? null, input.fileName, input.content],
+    );
+
+    return {
+      accepted: true,
+      version: input.version,
+      fileName: input.fileName,
+    };
+  }
+
+  async getReleases(): Promise<ReleaseSummary[]> {
+    const [result] = await this.pool.query(
+      `SELECT MIN(id) AS id, version, dist, COUNT(*) AS file_count, MAX(created_at) AS created_at
+       FROM monitor_releases
+       GROUP BY version, dist
+       ORDER BY MAX(created_at) DESC`,
+    );
+    const rows = result as ReleaseRow[];
+
+    return rows.map((row) => ({
+      id: String(row.id),
+      version: row.version,
+      dist: row.dist,
+      fileCount: Number(row.file_count),
+      createdAt: new Date(row.created_at).toLocaleString('zh-CN', { hour12: false }),
+    }));
+  }
+
   private async ensureTables() {
     await this.pool.execute(`
       CREATE TABLE IF NOT EXISTS monitor_projects (
@@ -383,6 +487,19 @@ export class MysqlStoreService implements OnModuleInit {
         events_json JSON NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_replays_started_at (started_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+
+    await this.pool.execute(`
+      CREATE TABLE IF NOT EXISTS monitor_releases (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        version VARCHAR(128) NOT NULL,
+        dist VARCHAR(128) NULL,
+        file_name VARCHAR(255) NOT NULL,
+        content LONGTEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_releases_version (version),
+        INDEX idx_releases_created_at (created_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
   }

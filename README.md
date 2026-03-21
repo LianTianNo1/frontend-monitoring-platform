@@ -102,6 +102,8 @@ pnpm dev:worker
 - 已为 `http://localhost:5174` 和 `http://localhost:5175` 配置开发期 CORS
 - 管理端已新增“事件流”页面，用于查看原始上报事件
 - SDK 已补充 console breadcrumb 和 source map release 标记骨架
+- 后端已支持 `GET /api/events/:id` 与 Source Map 上传接口雏形
+- 管理端已新增版本管理页和事件详情面板
 
 ## MySQL 默认配置
 

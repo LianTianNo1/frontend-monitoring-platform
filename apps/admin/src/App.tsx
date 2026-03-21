@@ -5,6 +5,7 @@ import { IssuesPage } from './pages/IssuesPage';
 import { ReplaysPage } from './pages/ReplaysPage';
 import { FormsPage } from './pages/FormsPage';
 import { EventsPage } from './pages/EventsPage';
+import { ReleasesPage } from './pages/ReleasesPage';
 
 export default function App() {
   return (
@@ -16,6 +17,7 @@ export default function App() {
         <Route path="/events" element={<EventsPage />} />
         <Route path="/replays" element={<ReplaysPage />} />
         <Route path="/forms" element={<FormsPage />} />
+        <Route path="/releases" element={<ReleasesPage />} />
       </Route>
     </Routes>
   );
