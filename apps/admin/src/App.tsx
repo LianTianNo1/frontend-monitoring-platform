@@ -4,6 +4,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { IssuesPage } from './pages/IssuesPage';
 import { ReplaysPage } from './pages/ReplaysPage';
 import { FormsPage } from './pages/FormsPage';
+import { EventsPage } from './pages/EventsPage';
 
 export default function App() {
   return (
@@ -12,6 +13,7 @@ export default function App() {
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/issues" element={<IssuesPage />} />
+        <Route path="/events" element={<EventsPage />} />
         <Route path="/replays" element={<ReplaysPage />} />
         <Route path="/forms" element={<FormsPage />} />
       </Route>

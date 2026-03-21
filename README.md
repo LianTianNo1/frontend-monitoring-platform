@@ -100,6 +100,8 @@ pnpm dev:worker
 - 启动 `pnpm dev:api` 和 `pnpm dev:demo` 后，再打开管理端即可看到数据变化
 - 后端不再回退到 mock 指标；数据库没数据时，前端会显示空态
 - 已为 `http://localhost:5174` 和 `http://localhost:5175` 配置开发期 CORS
+- 管理端已新增“事件流”页面，用于查看原始上报事件
+- SDK 已补充 console breadcrumb 和 source map release 标记骨架
 
 ## MySQL 默认配置
 

@@ -12,6 +12,10 @@ export default function App() {
       appId: 'demo-web',
       env: 'dev',
       release: '2026.03.21-demo',
+      sourceMap: {
+        release: '2026.03.21-demo',
+        dist: 'web',
+      },
       sampleRate: 1,
       replaySampleRate: 1,
       user: {
@@ -56,6 +60,11 @@ export default function App() {
     script.src = 'http://localhost:3001/does-not-exist.js';
     document.body.appendChild(script);
     setStatus('已尝试加载不存在资源');
+  }
+
+  function triggerConsoleError() {
+    console.error('demo console error', { scene: 'manual-console' });
+    setStatus('已触发 console.error 采集');
   }
 
   function triggerError() {
@@ -114,6 +123,7 @@ export default function App() {
         <button onClick={() => void triggerFetchFailure()}>触发失败请求</button>
         <button onClick={triggerXhrRequest}>触发 XHR 请求</button>
         <button onClick={triggerResourceError}>触发资源错误</button>
+        <button onClick={triggerConsoleError}>触发 Console Error</button>
         <button onClick={flushReplay}>刷新 Replay 分片</button>
       </section>
 

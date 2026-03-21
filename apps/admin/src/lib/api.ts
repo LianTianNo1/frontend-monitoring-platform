@@ -1,4 +1,5 @@
 import type {
+  EventListItem,
   FormSummary,
   IssueSummary,
   OverviewMetrics,
@@ -35,6 +36,10 @@ export function fetchReplays() {
 
 export function fetchForms() {
   return request<FormSummary[]>('/forms/overview');
+}
+
+export function fetchEvents() {
+  return request<EventListItem[]>('/events');
 }
 
 export { API_BASE_URL };

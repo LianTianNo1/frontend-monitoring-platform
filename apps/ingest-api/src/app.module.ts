@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { EventsController } from './events/events.controller';
+import { EventsService } from './events/events.service';
 import { IngestController } from './ingest/ingest.controller';
 import { IngestService } from './ingest/ingest.service';
 import { FormsController } from './forms/forms.controller';
@@ -15,6 +17,7 @@ import { StorageModule } from './storage/storage.module';
   imports: [StorageModule],
   controllers: [
     IngestController,
+    EventsController,
     ProjectsController,
     IssuesController,
     ReplaysController,
@@ -22,6 +25,7 @@ import { StorageModule } from './storage/storage.module';
   ],
   providers: [
     IngestService,
+    EventsService,
     ProjectsService,
     IssuesService,
     ReplaysService,

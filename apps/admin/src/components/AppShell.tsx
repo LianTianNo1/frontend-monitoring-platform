@@ -5,6 +5,7 @@ import { API_BASE_URL, fetchProjects } from '../lib/api';
 const navItems = [
   { to: '/dashboard', label: '概览' },
   { to: '/issues', label: 'Issue' },
+  { to: '/events', label: '事件流' },
   { to: '/replays', label: '回放' },
   { to: '/forms', label: '表单分析' },
 ];

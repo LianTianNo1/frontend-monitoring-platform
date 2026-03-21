@@ -109,6 +109,19 @@ export type FormSummary = {
   topErrorField: string;
 };
 
+export type EventListItem = {
+  id: string;
+  type: MonitorEventType;
+  level: EventLevel;
+  appId: string;
+  sessionId: string;
+  release: string | null;
+  env: string | null;
+  url: string;
+  occurredAt: string;
+  payloadPreview: string;
+};
+
 export type PersistedStore = {
   projects: ProjectSummary[];
   events: MonitorEvent[];
@@ -137,4 +150,9 @@ export type InitOptions = {
   beforeReplaySend?: (segment: ReplaySegment) => ReplaySegment | null;
   maskSelector?: string;
   blockSelector?: string;
+  enableConsole?: boolean;
+  sourceMap?: {
+    release: string;
+    dist?: string;
+  };
 };

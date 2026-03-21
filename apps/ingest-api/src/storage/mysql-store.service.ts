@@ -17,6 +17,7 @@ type Pool = {
 
 import type {
   Envelope,
+  EventListItem,
   FormSummary,
   IssueSummary,
   OverviewMetrics,
@@ -46,6 +47,26 @@ type EventRow = RowDataPacket & {
   breadcrumbs_json: string | null;
   payload_json: string;
 };
+
+function parseJsonValue<T>(value: unknown, fallback: T): T {
+  if (value == null) {
+    return fallback;
+  }
+
+  if (typeof value === 'string') {
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return fallback;
+    }
+  }
+
+  if (typeof value === 'object') {
+    return value as T;
+  }
+
+  return fallback;
+}
 
 type ReplayRow = RowDataPacket & {
   segment_id: string;
@@ -188,7 +209,7 @@ export class MysqlStoreService implements OnModuleInit {
 
     const grouped = new Map<string, IssueSummary>();
     for (const row of rows) {
-      const payload = JSON.parse(row.payload_json) as { message?: string };
+      const payload = parseJsonValue<{ message?: string }>(row.payload_json, {});
       const title = payload.message ?? 'Unknown Error';
       const key = `${title}-${row.url}`;
       const existing = grouped.get(key);
@@ -226,7 +247,7 @@ export class MysqlStoreService implements OnModuleInit {
     }
 
     return rows.map((row: ReplayRow) => {
-      const events = JSON.parse(row.events_json) as Array<Record<string, unknown>>;
+      const events = parseJsonValue<Array<Record<string, unknown>>>(row.events_json, []);
 
       return {
         id: row.segment_id,
@@ -274,7 +295,7 @@ export class MysqlStoreService implements OnModuleInit {
         record.error += 1;
       }
 
-      const fields = row.fields_json ? (JSON.parse(String(row.fields_json)) as string[]) : [];
+      const fields = parseJsonValue<string[]>(row.fields_json, []);
       for (const field of fields) {
         record.fields.set(field, (record.fields.get(field) ?? 0) + 1);
       }
@@ -289,6 +310,31 @@ export class MysqlStoreService implements OnModuleInit {
       abandonRate: `${value.submits ? ((value.error / value.submits) * 100).toFixed(1) : '0.0'}%`,
       topErrorField: [...value.fields.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'n/a',
     }));
+  }
+
+  async getEvents(): Promise<EventListItem[]> {
+    const [result] = await this.pool.query(
+      'SELECT * FROM monitor_events ORDER BY timestamp DESC LIMIT 200',
+    );
+    const rows = result as EventRow[];
+
+    return rows.map((row) => {
+      const payload = parseJsonValue<Record<string, unknown>>(row.payload_json, {});
+      const payloadPreview = JSON.stringify(payload).slice(0, 180);
+
+      return {
+        id: row.event_id,
+        type: row.type as EventListItem['type'],
+        level: row.level as EventListItem['level'],
+        appId: row.app_id,
+        sessionId: row.session_id,
+        release: row.release_name,
+        env: row.env_name,
+        url: row.url,
+        occurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+        payloadPreview,
+      };
+    });
   }
 
   private async ensureTables() {

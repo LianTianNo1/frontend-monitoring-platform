@@ -11,6 +11,7 @@ import {
 } from '@monitor/shared';
 import { createReplayEngine } from '@monitor/replay-engine';
 import { registerActionCollector } from '../collectors/action';
+import { registerConsoleCollector } from '../collectors/console';
 import { registerErrorCollector } from '../collectors/error';
 import { registerFormCollector } from '../collectors/form';
 import { registerHttpCollector } from '../collectors/http';
@@ -54,6 +55,10 @@ export class MonitorClient {
   }
 
   init() {
+    if (this.options.enableConsole !== false) {
+      registerConsoleCollector(this);
+    }
+
     registerErrorCollector(this);
     registerHttpCollector(this);
     registerRouteCollector(this);
@@ -136,7 +141,11 @@ export class MonitorClient {
       env: this.options.env,
       url: window.location.href,
       user: this.user,
-      tags: this.options.tags,
+      tags: {
+        ...this.options.tags,
+        ...(this.options.sourceMap?.release ? { sourceMapRelease: this.options.sourceMap.release } : {}),
+        ...(this.options.sourceMap?.dist ? { sourceMapDist: this.options.sourceMap.dist } : {}),
+      },
       breadcrumbs: [...this.breadcrumbs],
       payload: input.payload,
     };
