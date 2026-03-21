@@ -34,6 +34,11 @@ export function FormsPage() {
               <td>{row.topErrorField}</td>
             </tr>
           ))}
+          {!forms?.length ? (
+            <tr>
+              <td colSpan={5}>暂无表单分析数据</td>
+            </tr>
+          ) : null}
         </tbody>
       </table>
     </SectionCard>

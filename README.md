@@ -98,6 +98,8 @@ pnpm dev:worker
 - `apps/admin` 已从静态数据切换为真实 HTTP 请求，并定时轮询更新
 - `apps/demo-web` 可直接触发错误、请求、表单与 replay 事件
 - 启动 `pnpm dev:api` 和 `pnpm dev:demo` 后，再打开管理端即可看到数据变化
+- 后端不再回退到 mock 指标；数据库没数据时，前端会显示空态
+- 已为 `http://localhost:5174` 和 `http://localhost:5175` 配置开发期 CORS
 
 ## MySQL 默认配置
 

@@ -29,6 +29,7 @@ export function IssuesPage() {
             </div>
           </article>
         ))}
+        {!loading && !error && !issues?.length ? <p className="status-message">暂无错误聚合数据。</p> : null}
       </div>
     </SectionCard>
   );

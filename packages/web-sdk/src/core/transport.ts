@@ -18,6 +18,8 @@ export class Transport {
 
     await fetch(`${this.options.dsn}/api/ingest/envelope`, {
       method: 'POST',
+      mode: 'cors',
+      credentials: 'omit',
       headers: {
         'Content-Type': 'application/json',
       },
@@ -28,6 +30,8 @@ export class Transport {
   async sendReplay(segment: ReplaySegment) {
     await fetch(`${this.options.dsn}/api/ingest/replay`, {
       method: 'POST',
+      mode: 'cors',
+      credentials: 'omit',
       headers: {
         'Content-Type': 'application/json',
       },

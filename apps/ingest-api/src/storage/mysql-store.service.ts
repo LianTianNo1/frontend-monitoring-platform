@@ -25,11 +25,7 @@ import type {
   ReplaySummary,
 } from '@monitor/shared';
 import {
-  forms as mockForms,
-  issues as mockIssues,
-  overview as mockOverview,
   projects as mockProjects,
-  replays as mockReplays,
 } from '../mock-data';
 
 type CountRow = RowDataPacket & { count: number };
@@ -132,7 +128,7 @@ export class MysqlStoreService implements OnModuleInit {
     const rows = result as RowDataPacket[];
 
     if (!rows.length) {
-      return mockProjects;
+      return [];
     }
 
     return rows.map((row: RowDataPacket) => ({
@@ -171,12 +167,12 @@ export class MysqlStoreService implements OnModuleInit {
     const successCount = Number(successRows[0]?.count ?? 0);
 
     return {
-      errors24h: Number(errorRows[0]?.count ?? mockOverview.errors24h) || mockOverview.errors24h,
-      affectedUsers: Number(userRows[0]?.count ?? mockOverview.affectedUsers) || mockOverview.affectedUsers,
-      replaySessions: Number(replayRows[0]?.count ?? mockOverview.replaySessions) || mockOverview.replaySessions,
-      formSuccessRate: formCount ? successCount / formCount : mockOverview.formSuccessRate,
-      lcpP75: mockOverview.lcpP75,
-      apiFailureRate: mockOverview.apiFailureRate,
+      errors24h: Number(errorRows[0]?.count ?? 0),
+      affectedUsers: Number(userRows[0]?.count ?? 0),
+      replaySessions: Number(replayRows[0]?.count ?? 0),
+      formSuccessRate: formCount ? successCount / formCount : 0,
+      lcpP75: '0.0s',
+      apiFailureRate: '0.0%',
     };
   }
 
@@ -187,7 +183,7 @@ export class MysqlStoreService implements OnModuleInit {
     const rows = result as EventRow[];
 
     if (!rows.length) {
-      return mockIssues;
+      return [];
     }
 
     const grouped = new Map<string, IssueSummary>();
@@ -226,7 +222,7 @@ export class MysqlStoreService implements OnModuleInit {
     const rows = result as ReplayRow[];
 
     if (!rows.length) {
-      return mockReplays;
+      return [];
     }
 
     return rows.map((row: ReplayRow) => {
@@ -257,7 +253,7 @@ export class MysqlStoreService implements OnModuleInit {
     const rows = result as FormRow[];
 
     if (!rows.length) {
-      return mockForms;
+      return [];
     }
 
     const grouped = new Map<string, { submits: number; success: number; error: number; fields: Map<string, number> }>();

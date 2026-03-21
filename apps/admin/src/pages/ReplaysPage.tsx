@@ -27,6 +27,7 @@ export function ReplaysPage() {
               <p>{replay.highlight}</p>
             </div>
           ))}
+          {!loading && !error && !replays?.length ? <p className="status-message">暂无 Replay 数据。</p> : null}
         </div>
       </div>
     </SectionCard>

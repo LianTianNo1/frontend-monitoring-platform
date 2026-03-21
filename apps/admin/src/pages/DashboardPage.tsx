@@ -9,16 +9,22 @@ function formatPercent(value: number) {
 export function DashboardPage() {
   const { data: overview, loading, error } = usePollingApiQuery(fetchOverview);
   const { data: issues } = usePollingApiQuery(fetchIssues);
+  const hasMetrics =
+    !!overview &&
+    (overview.errors24h > 0 ||
+      overview.affectedUsers > 0 ||
+      overview.replaySessions > 0 ||
+      overview.formSuccessRate > 0);
 
   const metrics = overview
     ? [
-        { label: '24h 错误数', value: String(overview.errors24h), trend: '+13%' },
-        { label: '受影响用户', value: String(overview.affectedUsers), trend: '+4%' },
-        { label: 'LCP P75', value: overview.lcpP75, trend: '-8%' },
+        { label: '24h 错误数', value: String(overview.errors24h), trend: hasMetrics ? '实时数据' : '暂无数据' },
+        { label: '受影响用户', value: String(overview.affectedUsers), trend: hasMetrics ? '实时数据' : '暂无数据' },
+        { label: 'LCP P75', value: overview.lcpP75, trend: hasMetrics ? '等待性能上报' : '暂无数据' },
         {
           label: '表单提交成功率',
           value: formatPercent(overview.formSuccessRate),
-          trend: '+1.2%',
+          trend: hasMetrics ? '实时数据' : '暂无数据',
         },
       ]
     : [];
@@ -33,6 +39,10 @@ export function DashboardPage() {
           <MetricCard key={item.label} {...item} />
         ))}
       </section>
+
+      {!loading && !error && !hasMetrics ? (
+        <p className="status-message">当前数据库还没有监控数据，请先在 demo 页触发事件。</p>
+      ) : null}
 
       <SectionCard
         title="稳定性趋势"
@@ -76,6 +86,11 @@ export function DashboardPage() {
                 <td>{issue.level}</td>
               </tr>
             ))}
+            {!issues?.length ? (
+              <tr>
+                <td colSpan={4}>暂无 Issue 数据</td>
+              </tr>
+            ) : null}
           </tbody>
         </table>
       </SectionCard>
