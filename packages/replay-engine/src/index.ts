@@ -159,16 +159,22 @@ export function createReplayEngine(options: ReplayEngineOptions) {
   let observer: MutationObserver | null = null;
   let cleanupFns: Array<() => void> = [];
   let state = createNodeState();
-  let deferredSnapshotTimer: number | null = null;
+  let deferredSnapshotTimers: number[] = [];
+  let pendingMutations: MutationRecord[] = [];
+  let mutationFlushTimer: number | null = null;
+  let lastPointerMoveAt = 0;
 
   function teardown() {
     observer?.disconnect();
     observer = null;
     cleanupFns.forEach((cleanup) => cleanup());
     cleanupFns = [];
-    if (deferredSnapshotTimer) {
-      window.clearTimeout(deferredSnapshotTimer);
-      deferredSnapshotTimer = null;
+    deferredSnapshotTimers.forEach((timer) => window.clearTimeout(timer));
+    deferredSnapshotTimers = [];
+    pendingMutations = [];
+    if (mutationFlushTimer) {
+      window.clearTimeout(mutationFlushTimer);
+      mutationFlushTimer = null;
     }
   }
 
@@ -237,9 +243,11 @@ export function createReplayEngine(options: ReplayEngineOptions) {
       state = createNodeState();
       startedAt = Date.now();
       events = [createFullSnapshot(state)];
-      deferredSnapshotTimer = window.setTimeout(() => {
-        events.push(createFullSnapshot(state));
-      }, 300);
+      deferredSnapshotTimers = [500, 1500].map((delay) =>
+        window.setTimeout(() => {
+          events.push(createFullSnapshot(state));
+        }, delay),
+      );
 
       Array.from(document.styleSheets).forEach((sheet, index) => {
         try {
@@ -273,7 +281,16 @@ export function createReplayEngine(options: ReplayEngineOptions) {
       });
 
       observer = new MutationObserver((records) => {
-        recordMutation(records);
+        pendingMutations.push(...records);
+        if (mutationFlushTimer) {
+          return;
+        }
+
+        mutationFlushTimer = window.setTimeout(() => {
+          recordMutation(pendingMutations);
+          pendingMutations = [];
+          mutationFlushTimer = null;
+        }, 120);
       });
 
       observer.observe(document, {
@@ -284,6 +301,12 @@ export function createReplayEngine(options: ReplayEngineOptions) {
       });
 
       const onPointerMove = (event: MouseEvent) => {
+        const now = Date.now();
+        if (now - lastPointerMoveAt < 80) {
+          return;
+        }
+
+        lastPointerMoveAt = now;
         events.push({
           type: 'incremental_snapshot',
           timestamp: Date.now(),
