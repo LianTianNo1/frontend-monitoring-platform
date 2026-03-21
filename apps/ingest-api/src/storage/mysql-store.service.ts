@@ -16,6 +16,7 @@ const { SourceMapConsumer } = require('source-map-js') as {
         column: number | null;
         name: string | null;
       };
+      sourceContentFor(source: string, returnNullOnMissing?: boolean): string | null;
       destroy(): void;
     };
   };
@@ -228,23 +229,69 @@ export class MysqlStoreService implements OnModuleInit {
     const [successResult] = await this.pool.query(
       "SELECT COUNT(*) AS count FROM monitor_events WHERE type = 'form' AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.status')) = 'submit_success'",
     );
+    const [trendResult] = await this.pool.query(`
+      SELECT
+        DATE_FORMAT(timestamp, '%m-%d') AS date_bucket,
+        SUM(CASE WHEN type = 'js_error' THEN 1 ELSE 0 END) AS error_count,
+        SUM(CASE WHEN type = 'performance' THEN 1 ELSE 0 END) AS performance_count,
+        SUM(CASE WHEN type IN ('http', 'xhr') AND level IN ('warning', 'error') THEN 1 ELSE 0 END) AS timeout_count
+      FROM monitor_events
+      WHERE timestamp >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+      GROUP BY DATE(timestamp)
+      ORDER BY DATE(timestamp) ASC
+    `);
+    const [lcpResult] = await this.pool.query(`
+      SELECT payload_json
+      FROM monitor_events
+      WHERE type = 'performance' AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.name')) IN ('largest-contentful-paint', 'LCP')
+      ORDER BY timestamp DESC
+      LIMIT 200
+    `);
+    const [httpResult] = await this.pool.query(`
+      SELECT COUNT(*) AS total_count,
+             SUM(CASE WHEN level IN ('warning', 'error') THEN 1 ELSE 0 END) AS failed_count
+      FROM monitor_events
+      WHERE type IN ('http', 'xhr')
+    `);
 
     const errorRows = errorResult as CountRow[];
     const userRows = userResult as CountRow[];
     const replayRows = replayResult as CountRow[];
     const formRows = formResult as CountRow[];
     const successRows = successResult as CountRow[];
+    const trendRows = trendResult as Array<RowDataPacket & {
+      date_bucket: string;
+      error_count: number;
+      performance_count: number;
+      timeout_count: number;
+    }>;
+    const lcpRows = lcpResult as Array<RowDataPacket & { payload_json: unknown }>;
+    const httpRows = httpResult as Array<RowDataPacket & { total_count: number; failed_count: number }>;
 
     const formCount = Number(formRows[0]?.count ?? 0);
     const successCount = Number(successRows[0]?.count ?? 0);
+    const lcpValues = lcpRows
+      .map((row) => parseJsonValue<Record<string, unknown>>(row.payload_json, {}))
+      .map((payload) => Number(payload.duration ?? payload.value ?? 0))
+      .filter((value) => Number.isFinite(value) && value > 0)
+      .sort((a, b) => a - b);
+    const lcpP75 = lcpValues.length ? lcpValues[Math.min(lcpValues.length - 1, Math.floor(lcpValues.length * 0.75))] : 0;
+    const totalHttp = Number(httpRows[0]?.total_count ?? 0);
+    const failedHttp = Number(httpRows[0]?.failed_count ?? 0);
 
     return {
       errors24h: Number(errorRows[0]?.count ?? 0),
       affectedUsers: Number(userRows[0]?.count ?? 0),
       replaySessions: Number(replayRows[0]?.count ?? 0),
       formSuccessRate: formCount ? successCount / formCount : 0,
-      lcpP75: '0.0s',
-      apiFailureRate: '0.0%',
+      lcpP75: `${(lcpP75 / 1000).toFixed(1)}s`,
+      apiFailureRate: `${totalHttp ? ((failedHttp / totalHttp) * 100).toFixed(1) : '0.0'}%`,
+      stabilityTrend: trendRows.map((row) => ({
+        date: row.date_bucket,
+        errorCount: Number(row.error_count ?? 0),
+        performanceCount: Number(row.performance_count ?? 0),
+        timeoutCount: Number(row.timeout_count ?? 0),
+      })),
     };
   }
 
@@ -307,6 +354,20 @@ export class MysqlStoreService implements OnModuleInit {
       stack,
     });
     const replay = await this.findReplayBySession(row.session_id);
+    const samples = await this.getIssueSamples(message, row.url);
+    const relatedEvents = await this.getRelatedEvents(row.session_id, row.event_id);
+    const replayAnchors = relatedEvents
+      .filter((event) => ['js_error', 'http', 'xhr', 'user_action', 'resource_error'].includes(event.type))
+      .slice(0, 8)
+      .map((event) => ({
+        label: event.payloadPreview,
+        occurredAt: event.occurredAt,
+        type: event.type,
+      }));
+    const sourceSnippet = await this.buildSourceSnippet({
+      release: row.release_name,
+      mappedFrames,
+    });
 
     return {
       id: row.event_id,
@@ -325,6 +386,10 @@ export class MysqlStoreService implements OnModuleInit {
       samplePayload: payload,
       breadcrumbs: parseJsonValue(row.breadcrumbs_json, []),
       replay,
+      sourceSnippet,
+      samples,
+      relatedEvents,
+      replayAnchors,
     };
   }
 
@@ -560,6 +625,99 @@ export class MysqlStoreService implements OnModuleInit {
     return mapped;
   }
 
+  private async buildSourceSnippet(input: {
+    release: string | null;
+    mappedFrames: SourceMappedFrame[];
+  }) {
+    const frame = input.mappedFrames.find((item) => item.source && item.originalLine);
+    if (!input.release || !frame?.source || !frame.originalLine) {
+      return [];
+    }
+
+    const [result] = await this.pool.execute(
+      'SELECT file_name, content, version, dist, created_at, id, 1 as file_count FROM monitor_releases WHERE version = ? ORDER BY created_at DESC',
+      [input.release],
+    );
+    const rows = result as ReleaseRow[];
+
+    for (const row of rows) {
+      const consumer = await new SourceMapConsumer(JSON.parse(row.content));
+      const content = consumer.sourceContentFor(frame.source, true);
+      consumer.destroy();
+
+      if (!content) {
+        continue;
+      }
+
+      const lines = content.split('\n');
+      const start = Math.max(1, frame.originalLine - 3);
+      const end = Math.min(lines.length, frame.originalLine + 2);
+
+      return lines.slice(start - 1, end).map((line, index) => ({
+        lineNumber: start + index,
+        content: line,
+        highlight: start + index === frame.originalLine,
+      }));
+    }
+
+    return [];
+  }
+
+  private async getIssueSamples(message: string, url: string) {
+    const [result] = await this.pool.query(
+      `SELECT event_id, session_id, timestamp, payload_json
+       FROM monitor_events
+       WHERE type = 'js_error' AND url = ${this.escape(url)}
+       ORDER BY timestamp DESC
+       LIMIT 10`,
+    );
+    const rows = result as Array<RowDataPacket & {
+      event_id: string;
+      session_id: string;
+      timestamp: string;
+      payload_json: unknown;
+    }>;
+
+    return rows
+      .map((row) => {
+        const payload = parseJsonValue<Record<string, unknown>>(row.payload_json, {});
+        return {
+          eventId: row.event_id,
+          occurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+          sessionId: row.session_id,
+          message: String(payload.message ?? message),
+        };
+      })
+      .filter((item) => item.message === message);
+  }
+
+  private async getRelatedEvents(sessionId: string, excludeEventId: string): Promise<EventListItem[]> {
+    const [result] = await this.pool.query(
+      `SELECT *
+       FROM monitor_events
+       WHERE session_id = ${this.escape(sessionId)} AND event_id <> ${this.escape(excludeEventId)}
+       ORDER BY timestamp DESC
+       LIMIT 20`,
+    );
+    const rows = result as EventRow[];
+
+    return rows.map((row) => {
+      const payload = parseJsonValue<Record<string, unknown>>(row.payload_json, {});
+      return {
+        id: row.event_id,
+        type: row.type as EventListItem['type'],
+        level: row.level as EventListItem['level'],
+        appId: row.app_id,
+        sessionId: row.session_id,
+        release: row.release_name,
+        env: row.env_name,
+        url: row.url,
+        occurredAt: new Date(row.timestamp).toLocaleString('zh-CN', { hour12: false }),
+        payloadPreview: JSON.stringify(payload).slice(0, 180),
+      };
+    });
+  }
+
   private parseStackTrace(stack: string) {
     const lines = stack.split('\n');
     const frames: Array<{ functionName: string | null; file: string; line: number; column: number }> = [];
@@ -704,5 +862,9 @@ export class MysqlStoreService implements OnModuleInit {
     } catch {
       return value;
     }
+  }
+
+  private escape(value: string) {
+    return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
   }
 }

@@ -106,6 +106,8 @@ pnpm dev:worker
 - 管理端已新增版本管理页和事件详情面板
 - `admin` 与 `demo-web` 构建时会自动上传 `.map` 文件到后端 release 接口
 - 后端已支持基于 release 的错误堆栈反解雏形，Issue 详情会优先展示 mapped frames
+- Issue 详情已补充错误样本、关联事件、回放锚点和源码片段展示
+- Dashboard 的趋势图已切换为后端真实聚合数据
 
 ## MySQL 默认配置
 

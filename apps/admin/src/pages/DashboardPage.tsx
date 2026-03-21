@@ -29,6 +29,12 @@ export function DashboardPage() {
       ]
     : [];
 
+  const trendRows = overview?.stabilityTrend ?? [];
+  const maxTrendValue = Math.max(
+    1,
+    ...trendRows.map((item) => item.errorCount + item.performanceCount + item.timeoutCount),
+  );
+
   return (
     <div className="page-grid">
       {error ? <p className="status-message error">API 加载失败: {error}</p> : null}
@@ -51,8 +57,19 @@ export function DashboardPage() {
       >
         <div className="chart-placeholder">
           <div className="bars">
-            {[46, 52, 31, 68, 56, 42, 58].map((height, index) => (
-              <span key={index} style={{ height: `${height}%` }} />
+            {trendRows.map((item) => (
+              <span
+                key={item.date}
+                title={`${item.date} 错误:${item.errorCount} 性能:${item.performanceCount} 超时:${item.timeoutCount}`}
+                style={{
+                  height: `${Math.max(8, ((item.errorCount + item.performanceCount + item.timeoutCount) / maxTrendValue) * 100)}%`,
+                }}
+              />
+            ))}
+          </div>
+          <div className="date-row">
+            {trendRows.map((item) => (
+              <span key={item.date}>{item.date}</span>
             ))}
           </div>
           <div className="legend-row">

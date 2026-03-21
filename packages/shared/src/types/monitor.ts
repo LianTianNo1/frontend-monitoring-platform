@@ -77,6 +77,12 @@ export type OverviewMetrics = {
   formSuccessRate: number;
   lcpP75: string;
   apiFailureRate: string;
+  stabilityTrend: Array<{
+    date: string;
+    errorCount: number;
+    performanceCount: number;
+    timeoutCount: number;
+  }>;
 };
 
 export type IssueSummary = {
@@ -157,6 +163,23 @@ export type IssueDetail = IssueSummary & {
   samplePayload: Record<string, unknown>;
   breadcrumbs: Breadcrumb[];
   replay: ReplaySummary | null;
+  sourceSnippet: Array<{
+    lineNumber: number;
+    content: string;
+    highlight: boolean;
+  }>;
+  samples: Array<{
+    eventId: string;
+    occurredAt: string;
+    sessionId: string;
+    message: string;
+  }>;
+  relatedEvents: EventListItem[];
+  replayAnchors: Array<{
+    label: string;
+    occurredAt: string;
+    type: string;
+  }>;
 };
 
 export type PersistedStore = {

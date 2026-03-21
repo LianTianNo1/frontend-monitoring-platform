@@ -23,6 +23,15 @@ export const overview: OverviewMetrics = {
   formSuccessRate: 0.934,
   lcpP75: '2.1s',
   apiFailureRate: '1.8%',
+  stabilityTrend: [
+    { date: '03-15', errorCount: 12, performanceCount: 4, timeoutCount: 2 },
+    { date: '03-16', errorCount: 15, performanceCount: 5, timeoutCount: 3 },
+    { date: '03-17', errorCount: 10, performanceCount: 3, timeoutCount: 1 },
+    { date: '03-18', errorCount: 20, performanceCount: 6, timeoutCount: 4 },
+    { date: '03-19', errorCount: 16, performanceCount: 5, timeoutCount: 2 },
+    { date: '03-20', errorCount: 11, performanceCount: 4, timeoutCount: 2 },
+    { date: '03-21', errorCount: 18, performanceCount: 6, timeoutCount: 3 },
+  ],
 };
 
 export const issues: IssueSummary[] = [
