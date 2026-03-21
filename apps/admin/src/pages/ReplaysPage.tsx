@@ -1,8 +1,42 @@
 import { SectionCard } from '@monitor/ui-kit';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import type { ReplayDetail } from '@monitor/shared';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
 import { fetchReplayDetail, fetchReplays } from '../lib/api';
+
+function deriveViewState(events: ReplayDetail['events'], cursor: number) {
+  const state = {
+    route: '/unknown',
+    status: 'Idle',
+    lastAction: '等待事件',
+    network: 'No recent request',
+  };
+
+  for (const event of events.slice(0, cursor + 1)) {
+    const payload = event.payload;
+    if (typeof payload.href === 'string') {
+      state.route = payload.href;
+    }
+
+    if (event.type === 'click') {
+      state.lastAction = `Click ${String(payload.target ?? 'unknown target')}`;
+      state.status = 'User interaction';
+    }
+
+    if (event.type === 'http' || event.type === 'xhr') {
+      state.network = `${String(payload.method ?? 'GET')} ${String(payload.url ?? 'unknown')} (${String(payload.status ?? '-')})`;
+      state.status = Number(payload.status ?? 200) >= 400 ? 'Request warning' : 'Network success';
+    }
+
+    if (event.type === 'js_error' || event.type === 'resource_error') {
+      state.status = 'Error captured';
+      state.lastAction = String(payload.message ?? payload.tagName ?? event.label);
+    }
+  }
+
+  return state;
+}
 
 export function ReplaysPage() {
   const [searchParams] = useSearchParams();
@@ -16,6 +50,10 @@ export function ReplaysPage() {
   );
   const [cursor, setCursor] = useState(0);
   const currentEvent = useMemo(() => detail.data?.events[cursor] ?? null, [detail.data, cursor]);
+  const viewState = useMemo(
+    () => (detail.data ? deriveViewState(detail.data.events, cursor) : null),
+    [detail.data, cursor],
+  );
 
   useEffect(() => {
     if (!detail.data?.events.length || !targetTimestamp) {
@@ -48,6 +86,32 @@ export function ReplaysPage() {
             <div className="player-shell">
               <strong>{detail.data.page}</strong>
               <p>{currentEvent ? `${new Date(currentEvent.timestamp).toLocaleTimeString()} / ${currentEvent.type}` : '暂无事件'}</p>
+              {viewState ? (
+                <div className="replay-browser">
+                  <div className="browser-top">
+                    <span className="browser-dot" />
+                    <span className="browser-dot" />
+                    <span className="browser-dot" />
+                    <div className="browser-url">{viewState.route}</div>
+                  </div>
+                  <div className="browser-body">
+                    <div className="browser-panel browser-panel-primary">
+                      <p className="browser-label">Session Status</p>
+                      <strong>{viewState.status}</strong>
+                      <p>{viewState.lastAction}</p>
+                    </div>
+                    <div className="browser-panel">
+                      <p className="browser-label">Recent Request</p>
+                      <span>{viewState.network}</span>
+                    </div>
+                    <div className="browser-grid">
+                      <div className="browser-card">Product list</div>
+                      <div className="browser-card browser-card-accent">Checkout CTA</div>
+                      <div className="browser-card">Form area</div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
               <div className="player-event">
                 <div className="player-event-title">{currentEvent?.label ?? '请选择回放'}</div>
                 <pre>{currentEvent ? JSON.stringify(currentEvent.payload, null, 2) : '暂无事件 payload'}</pre>

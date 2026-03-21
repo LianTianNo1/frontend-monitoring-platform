@@ -89,7 +89,7 @@ export function IssuesPage() {
                 <button onClick={() => void updateCurrentIssue({ status: 'open', assignee: 'lang' })}>指派给 lang</button>
                 <button onClick={() => {
                   if (detail.data?.replay) {
-                    navigate(`/replays?replayId=${detail.data.replay.id}&at=${encodeURIComponent(detail.data.latestOccurredAt)}`);
+                    navigate(`/replays?replayId=${detail.data.replay.id}&at=${detail.data.replayAnchors[0]?.timestamp ?? 0}`);
                   }
                 }}>
                   打开关联回放
@@ -116,24 +116,22 @@ export function IssuesPage() {
                 </tbody>
               </table>
               <h4>关联事件</h4>
-              <table className="data-table compact-table">
-                <thead>
-                  <tr>
-                    <th>时间</th>
-                    <th>类型</th>
-                    <th>摘要</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.data.relatedEvents.map((event) => (
-                    <tr key={event.id}>
-                      <td>{event.occurredAt}</td>
-                      <td>{event.type}</td>
-                      <td>{event.payloadPreview}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="issue-timeline">
+                {detail.data.relatedEvents.map((event) => (
+                  <button
+                    className="issue-timeline-item"
+                    key={event.id}
+                    onClick={() => detail.data?.replay && navigate(`/replays?replayId=${detail.data.replay.id}&at=${event.timestamp}`)}
+                    type="button"
+                  >
+                    <div className="issue-timeline-time">{event.occurredAt}</div>
+                    <div className="issue-timeline-content">
+                      <strong>{event.type}</strong>
+                      <p>{event.payloadPreview}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
               <h4>回放时间锚点</h4>
               <div className="timeline-anchor-list">
                 {detail.data.replayAnchors.map((anchor, index) => (
