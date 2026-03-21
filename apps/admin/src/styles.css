@@ -433,6 +433,7 @@ a {
 }
 
 .pointer-dot,
+.pointer-trail-dot,
 .target-badge,
 .debug-panel {
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -448,6 +449,17 @@ a {
   border-radius: 999px;
   background: rgba(255, 120, 120, 0.85);
   box-shadow: 0 0 0 6px rgba(255, 120, 120, 0.14);
+  pointer-events: none;
+}
+
+.pointer-trail-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  margin-top: -4px;
+  border-radius: 999px;
+  background: rgba(126, 217, 255, 0.6);
   pointer-events: none;
 }
 

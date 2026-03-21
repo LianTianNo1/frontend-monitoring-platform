@@ -28,7 +28,7 @@ type ReplayEvent =
       data:
         | {
             source: 'mutation';
-            adds: Array<{ parentId: number; node: SerializedNode }>;
+            adds: Array<{ parentId: number; nextId: number | null; node: SerializedNode }>;
             removes: Array<{ id: number }>;
             texts: Array<{ id: number; textContent: string }>;
             attributes: Array<{ id: number; attributes: Record<string, string> }>;
@@ -147,7 +147,7 @@ export function createReplayEngine(options: ReplayEngineOptions) {
   }
 
   function recordMutation(records: MutationRecord[]) {
-    const adds: Array<{ parentId: number; node: SerializedNode }> = [];
+    const adds: Array<{ parentId: number; nextId: number | null; node: SerializedNode }> = [];
     const removes: Array<{ id: number }> = [];
     const texts: Array<{ id: number; textContent: string }> = [];
     const attributes: Array<{ id: number; attributes: Record<string, string> }> = [];
@@ -158,7 +158,11 @@ export function createReplayEngine(options: ReplayEngineOptions) {
       record.addedNodes.forEach((node) => {
         const serialized = serializeNode(node, state);
         if (serialized) {
-          adds.push({ parentId, node: serialized });
+          adds.push({
+            parentId,
+            nextId: node.nextSibling ? getNodeId(node.nextSibling, state) : null,
+            node: serialized,
+          });
         }
       });
 

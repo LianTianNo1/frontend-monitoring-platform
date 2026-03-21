@@ -81,6 +81,7 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
 
     if (event.type === 'mutation') {
       const adds = (payload.adds as Array<{ parentId: number; node: SerializedNode }> | undefined) ?? [];
+      const orderedAdds = (payload.adds as Array<{ parentId: number; nextId?: number | null; node: SerializedNode }> | undefined) ?? [];
       const removes = (payload.removes as Array<{ id: number }> | undefined) ?? [];
       const texts = (payload.texts as Array<{ id: number; textContent: string }> | undefined) ?? [];
       const attributes = (payload.attributes as Array<{ id: number; attributes: Record<string, string> }> | undefined) ?? [];
@@ -106,10 +107,16 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
         }
       });
 
-      adds.forEach((item) => {
+      orderedAdds.forEach((item) => {
         const parent = nodeMap.get(item.parentId);
         if (parent) {
-          parent.appendChild(createDomNode(item.node, doc, nodeMap));
+          const nextSibling = item.nextId ? nodeMap.get(item.nextId) : null;
+          const newNode = createDomNode(item.node, doc, nodeMap);
+          if (nextSibling && nextSibling.parentNode === parent) {
+            parent.insertBefore(newNode, nextSibling);
+          } else {
+            parent.appendChild(newNode);
+          }
         }
       });
     }
@@ -130,6 +137,14 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
       state.viewport = { width: Number(payload.width ?? 0), height: Number(payload.height ?? 0) };
     }
   });
+
+  try {
+    iframe.style.width = `${Math.max(320, Number(state.viewport?.width ?? 0))}px`;
+    iframe.style.height = `${Math.max(240, Number(state.viewport?.height ?? 0))}px`;
+    doc.defaultView?.scrollTo(state.scrollX, state.scrollY);
+  } catch {
+    // ignore cross-document scroll issues in preview
+  }
 
   return { nodeMap, state };
 }
@@ -223,6 +238,7 @@ export function ReplaysPage() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [targetBox, setTargetBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const [pointerTrail, setPointerTrail] = useState<Array<{ x: number; y: number }>>([]);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const currentEvent = useMemo(() => detail.data?.events[cursor] ?? null, [detail.data, cursor]);
   const viewState = useMemo(
@@ -278,6 +294,7 @@ export function ReplaysPage() {
     const iframe = iframeRef.current;
     if (!iframe || !detail.data || !viewState) {
       setTargetBox(null);
+      setPointerTrail([]);
       return;
     }
 
@@ -285,6 +302,19 @@ export function ReplaysPage() {
     const doc = iframe.contentDocument;
     if (!replayDom || !doc || !viewState.highlightedTarget) {
       setTargetBox(null);
+    }
+
+    const trail = detail.data.events
+      .slice(0, cursor + 1)
+      .filter((event) => event.type === 'mouse_move' || event.type === 'mouse_interaction')
+      .slice(-12)
+      .map((event) => ({
+        x: Number(event.payload.x ?? 0),
+        y: Number(event.payload.y ?? 0),
+      }));
+    setPointerTrail(trail);
+
+    if (!doc || !viewState.highlightedTarget) {
       return;
     }
 
@@ -353,6 +383,17 @@ export function ReplaysPage() {
                         </p>
                         <div className="dom-preview-stage">
                           <iframe className="dom-preview-frame" ref={iframeRef} srcDoc={viewState.domHtml} title="Replay DOM Preview" />
+                          {pointerTrail.map((point, index) => (
+                            <div
+                              className="pointer-trail-dot"
+                              key={`${point.x}-${point.y}-${index}`}
+                              style={{
+                                left: `${Math.max(2, Math.min(96, (point.x / Math.max(1, viewState.viewport.width || 1280)) * 100))}%`,
+                                top: `${Math.max(2, Math.min(96, (point.y / Math.max(1, viewState.viewport.height || 720)) * 100))}%`,
+                                opacity: Math.max(0.2, (index + 1) / pointerTrail.length),
+                              }}
+                            />
+                          ))}
                           {targetBox ? (
                             <div
                               className={currentEvent?.type === 'click' ? 'target-outline target-outline-click' : 'target-outline'}
