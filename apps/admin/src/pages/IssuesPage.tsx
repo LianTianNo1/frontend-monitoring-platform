@@ -23,43 +23,96 @@ export function IssuesPage() {
     await updateIssue(selectedId, input);
   }
 
+  const issueList = issues ?? [];
+  const openCount = issueList.filter((issue) => issue.status === 'open').length;
+  const resolvedCount = issueList.filter((issue) => issue.status === 'resolved').length;
+  const regressionCount = issueList.filter((issue) => issue.isRegression).length;
+
   return (
     <SectionCard
       title="Issue 列表"
-      subtitle="示例页面展示未来的聚合视图形态"
+      subtitle="集中处理高影响错误、回归与待分派问题"
       accent="linear-gradient(135deg, #293557, #465d94)"
     >
-      <section className="filter-bar">
-        <select value={env} onChange={(event) => setEnv(event.target.value)}>
-          <option value="">全部环境</option>
-          <option value="dev">dev</option>
-          <option value="staging">staging</option>
-          <option value="prod">prod</option>
-        </select>
-        <input value={release} onChange={(event) => setRelease(event.target.value)} placeholder="过滤 release" />
-        <select value={dateRange} onChange={(event) => setDateRange(event.target.value as '24h' | '7d' | '14d' | '30d')}>
-          <option value="24h">24h</option>
-          <option value="7d">7d</option>
-          <option value="14d">14d</option>
-          <option value="30d">30d</option>
-        </select>
-      </section>
+      <div className="issues-toolbar">
+        <div className="issues-summary-grid">
+          <article className="issues-summary-card">
+            <span>Open Queue</span>
+            <strong>{openCount}</strong>
+            <p>待处置 issue</p>
+          </article>
+          <article className="issues-summary-card issues-summary-card-soft">
+            <span>Resolved</span>
+            <strong>{resolvedCount}</strong>
+            <p>当前筛选条件下已解决</p>
+          </article>
+          <article className="issues-summary-card issues-summary-card-alert">
+            <span>Regression</span>
+            <strong>{regressionCount}</strong>
+            <p>建议优先核查发布影响</p>
+          </article>
+        </div>
+
+        <section className="filter-panel filter-panel-compact">
+          <div className="filter-panel-heading">
+            <div>
+              <p className="eyebrow">Triage Filters</p>
+              <h3>筛选与定位</h3>
+            </div>
+            <span className="filter-panel-note">实时同步</span>
+          </div>
+          <section className="filter-bar">
+            <label className="filter-field">
+              <span>环境</span>
+              <select value={env} onChange={(event) => setEnv(event.target.value)}>
+                <option value="">全部环境</option>
+                <option value="dev">dev</option>
+                <option value="staging">staging</option>
+                <option value="prod">prod</option>
+              </select>
+            </label>
+            <label className="filter-field filter-field-wide">
+              <span>Release</span>
+              <input value={release} onChange={(event) => setRelease(event.target.value)} placeholder="过滤 release" />
+            </label>
+            <label className="filter-field">
+              <span>时间窗</span>
+              <select value={dateRange} onChange={(event) => setDateRange(event.target.value as '24h' | '7d' | '14d' | '30d')}>
+                <option value="24h">24h</option>
+                <option value="7d">7d</option>
+                <option value="14d">14d</option>
+                <option value="30d">30d</option>
+              </select>
+            </label>
+          </section>
+        </section>
+      </div>
 
       {error ? <p className="status-message error">加载失败: {error}</p> : null}
       {loading && !issues ? <p className="status-message">Issue 数据加载中...</p> : null}
 
       <div className="issue-list">
-        {(issues ?? []).map((issue) => (
-          <article className="issue-card clickable-card" key={issue.id} onClick={() => setSelectedId(issue.id)}>
-            <div>
+        {issueList.map((issue) => (
+          <article className="issue-card clickable-card issue-card-dense" key={issue.id} onClick={() => setSelectedId(issue.id)}>
+            <div className="issue-card-main">
+              <div className="issue-card-topline">
+                <span className={`issue-level-pill issue-level-${issue.level.toLowerCase()}`}>{issue.level}</span>
+                <span className={`issue-status-pill issue-status-${issue.status}`}>{issue.status}</span>
+                {issue.isRegression ? <span className="issue-flag">Regression</span> : null}
+              </div>
               <h3>{issue.title}</h3>
               <p>
                 {issue.environment} / {issue.page} / {issue.browser} / 最近出现 {issue.lastSeenAt}
               </p>
+              <div className="issue-meta-row">
+                <span>Fingerprint · {issue.fingerprint}</span>
+                <span>Similar · {issue.similarCount}</span>
+                <span>Assignee · {issue.assignee ?? '未指派'}</span>
+              </div>
             </div>
             <div className="issue-side">
               <strong>{issue.count}</strong>
-              <span>{issue.fingerprint}</span>
+              <span>events</span>
             </div>
           </article>
         ))}

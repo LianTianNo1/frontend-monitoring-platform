@@ -14,6 +14,88 @@ type SerializedNode = {
   childNodes?: SerializedNode[];
 };
 
+function applyElementState(element: Element, attributes: Record<string, string> = {}) {
+  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
+    const replayValue = attributes.value;
+    if (typeof replayValue === 'string') {
+      element.value = replayValue;
+    }
+  }
+
+  if (element instanceof HTMLInputElement) {
+    element.checked = attributes.checked === 'true';
+  }
+
+  if (element instanceof HTMLOptionElement) {
+    element.selected = attributes.selected === 'true';
+  }
+}
+
+function ensureReplayStructure(doc: Document) {
+  let html = doc.documentElement;
+  if (!html) {
+    html = doc.appendChild(doc.createElement('html'));
+  }
+
+  let head = doc.head;
+  if (!head) {
+    head = doc.createElement('head');
+    html.insertBefore(head, html.firstChild);
+  }
+
+  let body = doc.body;
+  if (!body) {
+    body = doc.createElement('body');
+    html.appendChild(body);
+  }
+
+  return { html, head, body };
+}
+
+function appendInlineStyles(doc: Document, cssTexts: string[]) {
+  if (!cssTexts.length) {
+    return;
+  }
+
+  const { head } = ensureReplayStructure(doc);
+  const marker = doc.createElement('meta');
+  marker.setAttribute('name', 'replay-inline-styles');
+  head.appendChild(marker);
+
+  cssTexts.forEach((cssText, index) => {
+    if (!cssText.trim()) {
+      return;
+    }
+
+    const style = doc.createElement('style');
+    style.setAttribute('data-replay-inline-style', String(index));
+    style.textContent = cssText;
+    head.appendChild(style);
+  });
+}
+
+function finalizeReplayDocument(doc: Document, snapshotHref: string, inlineStyles: string[]) {
+  const { head } = ensureReplayStructure(doc);
+
+  if (snapshotHref) {
+    let baseEl = head.querySelector('base');
+    if (!baseEl) {
+      baseEl = doc.createElement('base');
+      head.prepend(baseEl);
+    }
+    baseEl.setAttribute('href', snapshotHref);
+  }
+
+  appendInlineStyles(doc, inlineStyles);
+
+  const stabilizeStyle = doc.createElement('style');
+  stabilizeStyle.textContent = `
+    * { animation: none !important; transition: none !important; caret-color: transparent !important; }
+    html, body { overflow: hidden !important; }
+  `;
+  head.appendChild(stabilizeStyle);
+}
+
 function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<number, Node>): Node {
   if (serialized.type === 'text') {
     const node = doc.createTextNode(serialized.textContent ?? '');
@@ -27,21 +109,7 @@ function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<n
     Object.entries(serialized.attributes ?? {}).forEach(([key, value]) => {
       element.setAttribute(key, value);
     });
-
-    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
-      const replayValue = serialized.attributes?.value;
-      if (typeof replayValue === 'string') {
-        element.value = replayValue;
-      }
-    }
-
-    if (element instanceof HTMLInputElement && serialized.attributes?.checked === 'true') {
-      element.checked = true;
-    }
-
-    if (element instanceof HTMLOptionElement && serialized.attributes?.selected === 'true') {
-      element.selected = true;
-    }
+    applyElementState(element, serialized.attributes);
 
     nodeMap.set(serialized.id, element);
     (serialized.childNodes ?? []).forEach((child) => {
@@ -58,7 +126,7 @@ function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<n
   return fragment;
 }
 
-function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFrameElement) {
+function rebuildReplayDom(detail: ReplayDetail, cursor: number) {
   const doc = document.implementation.createHTMLDocument('Replay Preview');
 
   const snapshotIndex = [...detail.events.slice(0, cursor + 1)]
@@ -73,6 +141,7 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
 
   const root = snapshotEvent.payload.node as SerializedNode | undefined;
   const snapshotHref = String(snapshotEvent.payload.href ?? '');
+  const inlineStyles = ((snapshotEvent.payload.inlineStyles as string[] | undefined) ?? []).filter((item) => typeof item === 'string');
   if (!root) {
     return null;
   }
@@ -84,29 +153,22 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
     viewport: snapshotEvent.payload.viewport as { width?: number; height?: number } | undefined,
   };
 
-  const htmlNode = (root.childNodes ?? []).find((child) => child.type === 'element' && child.tagName === 'html');
+  const htmlNode = root.type === 'element' && root.tagName === 'html'
+    ? root
+    : (root.childNodes ?? []).find((child) => child.type === 'element' && child.tagName === 'html');
   if (htmlNode) {
     const built = createDomNode(htmlNode, doc, nodeMap);
     if (built instanceof HTMLHtmlElement) {
       doc.replaceChild(built, doc.documentElement);
     }
+  } else {
+    const { body } = ensureReplayStructure(doc);
+    (root.childNodes ?? []).forEach((child) => {
+      body.appendChild(createDomNode(child, doc, nodeMap));
+    });
   }
 
-  if (snapshotHref) {
-    let baseEl = doc.querySelector('base');
-    if (!baseEl) {
-      baseEl = doc.createElement('base');
-      doc.head.prepend(baseEl);
-    }
-    baseEl.setAttribute('href', snapshotHref);
-  }
-
-  const stabilizeStyle = doc.createElement('style');
-  stabilizeStyle.textContent = `
-    * { animation: none !important; transition: none !important; }
-    html, body { overflow: hidden !important; }
-  `;
-  doc.head.appendChild(stabilizeStyle);
+  finalizeReplayDocument(doc, snapshotHref, inlineStyles);
 
   detail.events.slice(snapshotIndex.index + 1, cursor + 1).forEach((event) => {
     const payload = event.payload;
@@ -136,6 +198,7 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
         if (node instanceof Element) {
           Array.from(node.attributes).forEach((attr) => node.removeAttribute(attr.name));
           Object.entries(item.attributes).forEach(([key, value]) => node.setAttribute(key, value));
+          applyElementState(node, item.attributes);
         }
       });
 
@@ -351,7 +414,7 @@ export function ReplaysPage() {
       return;
     }
 
-    const replayDom = rebuildReplayDom(detail.data, cursor, iframe);
+    const replayDom = rebuildReplayDom(detail.data, cursor);
     if (!replayDom) {
       setTargetBox(null);
       setPointerTrail([]);

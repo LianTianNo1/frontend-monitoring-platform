@@ -19,6 +19,7 @@ type ReplayEvent =
         scrollX: number;
         scrollY: number;
         viewport: { width: number; height: number };
+        inlineStyles: string[];
         node: SerializedNode;
       };
     }
@@ -132,6 +133,7 @@ function serializeNode(node: Node, state: NodeState): SerializedNode | null {
 }
 
 function createFullSnapshot(state: NodeState): ReplayEvent {
+  const inlineStyles = collectInlineStyles();
   return {
     type: 'full_snapshot',
     timestamp: Date.now(),
@@ -144,9 +146,41 @@ function createFullSnapshot(state: NodeState): ReplayEvent {
         width: window.innerWidth,
         height: window.innerHeight,
       },
+      inlineStyles,
       node: serializeNode(document, state) as SerializedNode,
     },
   };
+}
+
+function getStyleSheetCssText(sheet: CSSStyleSheet) {
+  try {
+    return Array.from(sheet.cssRules)
+      .map((rule) => rule.cssText)
+      .join('\n');
+  } catch {
+    return '';
+  }
+}
+
+function collectInlineStyles() {
+  const styleTexts = new Set<string>();
+
+  Array.from(document.styleSheets).forEach((sheet) => {
+    const cssText = getStyleSheetCssText(sheet as CSSStyleSheet).trim();
+    if (cssText) {
+      styleTexts.add(cssText);
+    }
+  });
+
+  const adoptedSheets = (document as Document & { adoptedStyleSheets?: CSSStyleSheet[] }).adoptedStyleSheets ?? [];
+  adoptedSheets.forEach((sheet) => {
+    const cssText = getStyleSheetCssText(sheet).trim();
+    if (cssText) {
+      styleTexts.add(cssText);
+    }
+  });
+
+  return [...styleTexts];
 }
 
 function getTargetNodeId(target: EventTarget | null, state: NodeState) {
