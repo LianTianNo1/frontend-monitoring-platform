@@ -37,7 +37,7 @@ type ReplayEvent =
         | { source: 'mouse_interaction'; kind: 'click'; x: number; y: number; targetId: number | null }
         | { source: 'scroll'; x: number; y: number }
         | { source: 'viewport_resize'; width: number; height: number }
-        | { source: 'input'; id: number | null; value: string };
+        | { source: 'input'; id: number | null; value: string; checked?: boolean };
     };
 
 export type ReplayEngineOptions = {
@@ -89,14 +89,35 @@ function serializeNode(node: Node, state: NodeState): SerializedNode | null {
 
   if (node.nodeType === Node.ELEMENT_NODE) {
     const element = node as Element;
+    const attributes = Array.from(element.attributes).reduce<Record<string, string>>((acc, attr) => {
+      acc[attr.name] = attr.value;
+      return acc;
+    }, {});
+
+    if (element instanceof HTMLInputElement) {
+      attributes.value = element.type === 'password' ? '***' : element.value;
+      if (element.checked) {
+        attributes.checked = 'true';
+      }
+    }
+
+    if (element instanceof HTMLTextAreaElement) {
+      attributes.value = element.value;
+    }
+
+    if (element instanceof HTMLSelectElement) {
+      attributes.value = element.value;
+    }
+
+    if (element instanceof HTMLOptionElement && element.selected) {
+      attributes.selected = 'true';
+    }
+
     return {
       id: getNodeId(node, state),
       type: 'element',
       tagName: element.tagName.toLowerCase(),
-      attributes: Array.from(element.attributes).reduce<Record<string, string>>((acc, attr) => {
-        acc[attr.name] = attr.value;
-        return acc;
-      }, {}),
+      attributes,
       childNodes: Array.from(element.childNodes)
         .map((child) => serializeNode(child, state))
         .filter((child): child is SerializedNode => !!child),
@@ -318,6 +339,7 @@ export function createReplayEngine(options: ReplayEngineOptions) {
             source: 'input',
             id: getTargetNodeId(target, state),
             value: target instanceof HTMLInputElement && target.type === 'password' ? '***' : target.value,
+            checked: target instanceof HTMLInputElement ? target.checked : undefined,
           },
         });
       };

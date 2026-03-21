@@ -27,6 +27,22 @@ function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<n
     Object.entries(serialized.attributes ?? {}).forEach(([key, value]) => {
       element.setAttribute(key, value);
     });
+
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
+      const replayValue = serialized.attributes?.value;
+      if (typeof replayValue === 'string') {
+        element.value = replayValue;
+      }
+    }
+
+    if (element instanceof HTMLInputElement && serialized.attributes?.checked === 'true') {
+      element.checked = true;
+    }
+
+    if (element instanceof HTMLOptionElement && serialized.attributes?.selected === 'true') {
+      element.selected = true;
+    }
+
     nodeMap.set(serialized.id, element);
     (serialized.childNodes ?? []).forEach((child) => {
       element.appendChild(createDomNode(child, doc, nodeMap));
@@ -126,6 +142,9 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number, iframe: HTMLIFra
       const node = nodeMap.get(Number(payload.id ?? 0));
       if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) {
         node.value = String(payload.value ?? '');
+        if (node instanceof HTMLInputElement && typeof payload.checked === 'boolean') {
+          node.checked = payload.checked;
+        }
       }
     }
 
@@ -243,6 +262,7 @@ export function ReplaysPage() {
   const [cursor, setCursor] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [zoom, setZoom] = useState(1);
   const [targetBox, setTargetBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const [pointerTrail, setPointerTrail] = useState<Array<{ x: number; y: number }>>([]);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -251,6 +271,21 @@ export function ReplaysPage() {
     () => (detail.data ? deriveViewState(detail.data.events, cursor) : null),
     [detail.data, cursor],
   );
+  const replayEvents = detail.data?.events ?? [];
+  const nearbyEvents = useMemo(() => {
+    if (!replayEvents.length || !currentEvent) {
+      return [] as ReplayDetail['events'];
+    }
+
+    return replayEvents.filter((event) => Math.abs(event.timestamp - currentEvent.timestamp) <= 4000);
+  }, [replayEvents, currentEvent]);
+  const timelineDuration = useMemo(() => {
+    if (replayEvents.length < 2) {
+      return 1;
+    }
+
+    return Math.max(1, replayEvents[replayEvents.length - 1].timestamp - replayEvents[0].timestamp);
+  }, [replayEvents]);
 
   useEffect(() => {
     if (!detail.data?.events.length || !targetTimestamp) {
@@ -443,6 +478,12 @@ export function ReplaysPage() {
                   <option value={1.5}>1.5x</option>
                   <option value={2}>2x</option>
                 </select>
+                <select onChange={(event) => setZoom(Number(event.target.value))} value={zoom}>
+                  <option value={1}>1x 时间轴</option>
+                  <option value={1.5}>1.5x 时间轴</option>
+                  <option value={2}>2x 时间轴</option>
+                  <option value={3}>3x 时间轴</option>
+                </select>
               </div>
               <input
                 max={Math.max(0, (detail.data.events.length ?? 1) - 1)}
@@ -491,16 +532,41 @@ export function ReplaysPage() {
               </div>
             </div>
           ) : null}
+          {nearbyEvents.length ? (
+            <div className="debug-panels nearby-panels">
+              <div className="debug-panel">
+                <strong>当前时间附近事件</strong>
+                {nearbyEvents.slice(0, 8).map((event) => (
+                  <p key={`${event.timestamp}-${event.type}`}>{new Date(event.timestamp).toLocaleTimeString()} {event.type}: {event.label}</p>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {detail.data?.events?.length ? (
-            <div className="marker-strip">
-              {detail.data.events.map((event, index) => (
-                <button
-                  className={`marker marker-${event.type} ${index === cursor ? 'marker-active' : ''}`}
-                  key={`marker-${event.timestamp}-${index}`}
-                  onClick={() => setCursor(index)}
-                  title={`${event.type} ${new Date(event.timestamp).toLocaleTimeString()}`}
-                  type="button"
-                />
+            <div className="timeline-ruler" style={{ width: `${zoom * 100}%` }}>
+              {[
+                { key: 'error', title: '错误轨道', match: (type: string) => type === 'js_error' || type === 'resource_error' },
+                { key: 'request', title: '请求轨道', match: (type: string) => type === 'http' || type === 'xhr' },
+                { key: 'console', title: 'Console 轨道', match: (type: string) => type === 'console' },
+                { key: 'breadcrumb', title: 'Breadcrumb 轨道', match: (type: string) => ['route', 'mouse_interaction', 'mouse_move', 'input', 'scroll', 'viewport_resize'].includes(type) },
+              ].map((track) => (
+                <div className="timeline-track" key={track.key}>
+                  <span className="timeline-track-title">{track.title}</span>
+                  <div className="timeline-track-line">
+                    {(detail.data?.events ?? []).map((event, index) =>
+                      track.match(event.type) ? (
+                        <button
+                          className={`marker marker-${track.key} ${index === cursor ? 'marker-active' : ''}`}
+                          key={`${track.key}-${event.timestamp}-${index}`}
+                          onClick={() => setCursor(index)}
+                          style={{ left: `${((event.timestamp - (detail.data?.events?.[0]?.timestamp ?? event.timestamp)) / timelineDuration) * 100}%` }}
+                          title={`${event.type} ${new Date(event.timestamp).toLocaleTimeString()}`}
+                          type="button"
+                        />
+                      ) : null,
+                    )}
+                  </div>
+                </div>
               ))}
             </div>
           ) : null}

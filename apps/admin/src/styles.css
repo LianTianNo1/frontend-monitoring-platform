@@ -550,18 +550,48 @@ a {
   gap: 10px;
 }
 
+.nearby-panels {
+  margin-top: 6px;
+}
+
 .marker-strip {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
 }
 
+.timeline-ruler {
+  display: grid;
+  gap: 10px;
+  min-width: 100%;
+}
+
+.timeline-track {
+  display: grid;
+  gap: 6px;
+}
+
+.timeline-track-title {
+  color: rgba(239, 245, 248, 0.68);
+  font-size: 12px;
+}
+
+.timeline-track-line {
+  position: relative;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
 .marker {
+  position: absolute;
+  top: 4px;
   width: 14px;
   height: 14px;
   border-radius: 999px;
   border: none;
   opacity: 0.6;
+  margin-left: -7px;
 }
 
 .marker-active {
