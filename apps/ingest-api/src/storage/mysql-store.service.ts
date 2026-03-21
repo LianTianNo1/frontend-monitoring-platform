@@ -507,13 +507,63 @@ export class MysqlStoreService implements OnModuleInit {
       duration: `${Math.max(0, Math.round((new Date(row.ended_at).getTime() - new Date(row.started_at).getTime()) / 1000))}s`,
       occurredAt: new Date(row.started_at).toLocaleString('zh-CN', { hour12: false }),
       highlight: `录制到 ${events.length} 条回放事件`,
-      events: events.map((event, index) => ({
-        timestamp: Number(event.timestamp ?? new Date(row.started_at).getTime() + index * 1000),
-        type: String(event.type ?? 'replay'),
-        label: JSON.stringify(event).slice(0, 120),
-        payload: event,
-      })),
+      events: events.map((event, index) => {
+        const normalized = this.normalizeReplayEvent(event);
+        return {
+          timestamp: Number(event.timestamp ?? new Date(row.started_at).getTime() + index * 1000),
+          type: normalized.type,
+          label: this.formatReplayEventLabel(normalized.payload, normalized.type),
+          payload: normalized.payload,
+        };
+      }),
     };
+  }
+
+  private normalizeReplayEvent(event: Record<string, unknown>) {
+    const rawType = String(event.type ?? 'replay');
+    if (rawType === 'full_snapshot') {
+      return {
+        type: 'dom_snapshot',
+        payload: parseJsonValue<Record<string, unknown>>(event.data, {}),
+      };
+    }
+
+    if (rawType === 'incremental_snapshot') {
+      const payload = parseJsonValue<Record<string, unknown>>(event.data, {});
+      return {
+        type: String(payload.source ?? 'incremental_snapshot'),
+        payload,
+      };
+    }
+
+    return {
+      type: rawType,
+      payload: event,
+    };
+  }
+
+  private formatReplayEventLabel(payload: Record<string, unknown>, type: string) {
+    if (type === 'dom_snapshot') {
+      return `dom_snapshot ${String(payload.href ?? '')}`.trim();
+    }
+
+    if (type === 'mouse_interaction') {
+      return `mouse_interaction ${String(payload.kind ?? '')}`.trim();
+    }
+
+    if (type === 'mouse_move') {
+      return `mouse_move (${String(payload.x ?? 0)}, ${String(payload.y ?? 0)})`;
+    }
+
+    if (type === 'input') {
+      return `input #${String(payload.id ?? 'unknown')}`;
+    }
+
+    if (type === 'mutation') {
+      return `mutation adds:${(payload.adds as unknown[] | undefined)?.length ?? 0}`;
+    }
+
+    return JSON.stringify(payload).slice(0, 120);
   }
 
   async getForms(): Promise<FormSummary[]> {
