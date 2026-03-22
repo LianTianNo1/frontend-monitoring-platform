@@ -3,6 +3,7 @@ export type MonitorEventType =
   | 'promise_error'
   | 'resource_error'
   | 'http'
+  | 'http_parse_error'
   | 'xhr'
   | 'performance'
   | 'web_vital'
@@ -23,6 +24,23 @@ export type MonitorUser = {
   email?: string;
   username?: string;
   anonymousId?: string;
+};
+
+export type ReactComponentFrame = {
+  raw: string;
+  name: string;
+  location?: string;
+  source?: string;
+};
+
+export type ReactComponentTreeContext = {
+  componentStack?: string;
+  componentTree?: string[];
+  frames?: ReactComponentFrame[];
+  rootComponent?: string;
+  failedComponent?: string;
+  ownerComponent?: string;
+  frameCount?: number;
 };
 
 export type Breadcrumb = {

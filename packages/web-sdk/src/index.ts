@@ -1,4 +1,4 @@
-import type { InitOptions, MonitorUser } from '@monitor/shared';
+import type { InitOptions, MonitorUser, ReactComponentTreeContext } from '@monitor/shared';
 import { createMonitorClient } from './core/client';
 
 let currentClient = createMonitorClient({
@@ -21,7 +21,7 @@ export function captureMessage(message: string) {
   currentClient.captureMessage(message);
 }
 
-export function captureReactError(error: unknown, componentStack?: string) {
+export function captureReactError(error: unknown, componentStack?: string | ReactComponentTreeContext) {
   currentClient.captureReactError(error, componentStack);
 }
 

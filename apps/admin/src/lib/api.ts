@@ -32,7 +32,7 @@ export type SendTestEmailInput = {
   text?: string;
 };
 
-export type AlertRuleKey = 'error_spike' | 'form_success_rate_drop';
+export type AlertRuleKey = 'error_spike' | 'form_success_rate_drop' | 'http_failure_spike' | 'api_failure_rate_high';
 
 export type AlertRule = {
   projectId: string;
@@ -54,6 +54,8 @@ export type AlertNotification = {
   ruleKey: AlertRuleKey;
   ruleName: string;
   status: 'sent' | 'failed';
+  notificationType: 'triggered' | 'recovered' | 'ignored';
+  lifecycleStatus: 'active' | 'recovered' | 'ignored';
   sentTo: string;
   subject: string;
   body: string;
@@ -62,7 +64,21 @@ export type AlertNotification = {
   triggerValue: number;
   thresholdValue: number;
   sampleCount: number;
+  actionNote: string | null;
+  actedBy: string | null;
+  resolvedAt: string | null;
   createdAt: string;
+};
+
+export type AlertPolicy = {
+  projectId: string;
+  defaultRecipients: string;
+  notifyOnTrigger: boolean;
+  notifyOnRecovery: boolean;
+  notifyOnIgnore: boolean;
+  templateSubject: string;
+  templateBody: string;
+  updatedAt: string | null;
 };
 
 export type AlertSnapshot = {
@@ -71,6 +87,9 @@ export type AlertSnapshot = {
   formSubmits: number;
   formSuccessCount: number;
   formSuccessRate: number;
+  apiRequestCount: number;
+  apiFailureCount: number;
+  apiFailureRate: number;
 };
 
 function toQueryString(filters?: MonitorQueryFilters) {
@@ -262,6 +281,24 @@ export function fetchAlertNotifications(projectId: string) {
 
 export function fetchAlertSnapshot(projectId: string) {
   return request<AlertSnapshot>(`/settings/alerts/snapshot?projectId=${encodeURIComponent(projectId)}`);
+}
+
+export function fetchAlertPolicy(projectId: string) {
+  return request<AlertPolicy>(`/settings/alerts/policy?projectId=${encodeURIComponent(projectId)}`);
+}
+
+export function saveAlertPolicy(input: Omit<AlertPolicy, 'updatedAt'> & { updatedAt?: string | null }) {
+  return requestWithBody<AlertPolicy>('/settings/alerts/policy', 'PATCH', input);
+}
+
+export function updateAlertLifecycle(input: {
+  projectId?: string;
+  ruleKey: AlertRuleKey;
+  action: 'recover' | 'ignore';
+  note?: string;
+  actedBy?: string;
+}) {
+  return requestWithBody<AlertNotification[]>('/settings/alerts/lifecycle', 'POST', input);
 }
 
 export { API_BASE_URL };

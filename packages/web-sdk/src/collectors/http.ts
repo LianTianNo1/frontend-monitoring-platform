@@ -1,4 +1,5 @@
 import type { MonitorClient } from '../core/client';
+import { classifyHttpResult, classifyParseError } from '../utils/network';
 
 function resolveRequestUrl(input: RequestInfo | URL) {
   if (typeof input === 'string') {
@@ -12,24 +13,34 @@ function resolveRequestUrl(input: RequestInfo | URL) {
   return input.url;
 }
 
-function classifyHttpResult(status: number, error?: unknown) {
-  if (error instanceof DOMException && error.name === 'AbortError') {
-    return 'aborted';
-  }
+function getMethod(init?: RequestInit) {
+  return init?.method ?? 'GET';
+}
 
-  if (status === 0) {
-    return 'network_error';
-  }
+function installFetchBodyParsers(client: MonitorClient, response: Response, requestInfo: Record<string, unknown>) {
+  const originalJson = response.json.bind(response);
+  response.json = async () => {
+    try {
+      return await originalJson();
+    } catch (error) {
+      const parseMeta = classifyParseError(response, error);
+      client.pushEvent({
+        type: 'http_parse_error',
+        level: 'warning',
+        payload: {
+          ...requestInfo,
+          status: response.status,
+          responseType: response.type,
+          contentType: response.headers.get('content-type') ?? undefined,
+          ...parseMeta,
+          message: error instanceof Error ? error.message : String(error),
+        },
+      });
+      throw error;
+    }
+  };
 
-  if (status >= 500) {
-    return 'server_error';
-  }
-
-  if (status >= 400) {
-    return 'client_error';
-  }
-
-  return 'success';
+  return response;
 }
 
 export function registerHttpCollector(client: MonitorClient) {
@@ -44,38 +55,54 @@ export function registerHttpCollector(client: MonitorClient) {
 
     try {
       const response = await originalFetch(...args);
+      const duration = Date.now() - startedAt;
+      const resultMeta = classifyHttpResult(response.status, undefined, response.type);
+      const method = getMethod(args[1]);
+      const requestInfo = {
+        url,
+        method,
+        duration,
+      };
       client.addBreadcrumb({
         type: 'http.fetch',
         category: 'network',
         message: `${response.status} ${url}`,
-        data: { duration: Date.now() - startedAt },
+        data: { duration, result: resultMeta.result },
       });
 
       client.pushEvent({
         type: 'http',
         level: response.ok ? 'info' : 'warning',
         payload: {
-          url,
-          method: args[1]?.method ?? 'GET',
+          ...requestInfo,
           status: response.status,
-          duration: Date.now() - startedAt,
           ok: response.ok,
-          result: classifyHttpResult(response.status),
+          responseType: response.type,
+          redirected: response.redirected,
+          result: resultMeta.result,
+          failurePhase: resultMeta.failurePhase,
+          failureReason: resultMeta.failureReason,
         },
       });
       client.recordReplayEvent({
         type: 'http',
         url,
         status: response.status,
-        duration: Date.now() - startedAt,
+        duration,
+        result: resultMeta.result,
       });
-      return response;
+      return installFetchBodyParsers(client, response, requestInfo);
     } catch (error) {
+      const duration = Date.now() - startedAt;
+      const resultMeta = classifyHttpResult(0, error);
       client.captureException(error, {
         source: 'fetch',
         url,
-        duration: Date.now() - startedAt,
-        result: classifyHttpResult(0, error),
+        method: getMethod(args[1]),
+        duration,
+        result: resultMeta.result,
+        failurePhase: resultMeta.failurePhase,
+        failureReason: resultMeta.failureReason,
       });
       throw error;
     }
@@ -100,8 +127,32 @@ export function registerHttpCollector(client: MonitorClient) {
 
     OriginalXHR.prototype.send = function (body?: Document | XMLHttpRequestBodyInit | null) {
       const startedAt = Date.now();
+      let transportError: 'offline' | 'network' | 'cors' | 'abort' | undefined;
+
+      this.addEventListener('abort', () => {
+        transportError = 'abort';
+      });
+
+      this.addEventListener('error', () => {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          transportError = 'offline';
+          return;
+        }
+
+        transportError = 'cors';
+      });
+
       const onLoadEnd = () => {
         const requestUrl = String(Reflect.get(this, '__monitor_url__') ?? 'unknown');
+        const duration = Date.now() - startedAt;
+        const resultMeta =
+          transportError === 'abort'
+            ? classifyHttpResult(0, new DOMException('Aborted', 'AbortError'))
+            : transportError === 'offline'
+              ? { result: 'offline', failurePhase: 'transport', failureReason: 'offline' as const }
+              : transportError === 'cors'
+                ? { result: 'cors_error', failurePhase: 'transport', failureReason: 'cors' as const }
+                : classifyHttpResult(this.status);
         client.pushEvent({
           type: 'xhr',
           level: this.status >= 400 ? 'warning' : 'info',
@@ -109,8 +160,10 @@ export function registerHttpCollector(client: MonitorClient) {
             url: requestUrl,
             method: String(Reflect.get(this, '__monitor_method__') ?? 'GET'),
             status: this.status,
-            duration: Date.now() - startedAt,
-            result: classifyHttpResult(this.status),
+            duration,
+            result: resultMeta.result,
+            failurePhase: resultMeta.failurePhase,
+            failureReason: resultMeta.failureReason,
           },
         });
         client.recordReplayEvent({
@@ -118,14 +171,15 @@ export function registerHttpCollector(client: MonitorClient) {
           url: requestUrl,
           method: String(Reflect.get(this, '__monitor_method__') ?? 'GET'),
           status: this.status,
-          duration: Date.now() - startedAt,
+          duration,
+          result: resultMeta.result,
         });
 
         client.addBreadcrumb({
           type: 'http.xhr',
           category: 'network',
           message: `${this.status} ${requestUrl}`,
-          data: { duration: Date.now() - startedAt },
+          data: { duration, result: resultMeta.result },
         });
       };
 

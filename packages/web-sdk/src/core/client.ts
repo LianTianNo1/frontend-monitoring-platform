@@ -8,6 +8,7 @@ import {
   type InitOptions,
   type MonitorEvent,
   type MonitorUser,
+  type ReactComponentTreeContext,
 } from '@monitor/shared';
 import { createReplayEngine } from '@monitor/replay-engine';
 import { registerActionCollector } from '../collectors/action';
@@ -18,6 +19,7 @@ import { registerHttpCollector } from '../collectors/http';
 import { registerPerformanceCollector } from '../collectors/performance';
 import { registerRouteCollector } from '../collectors/route';
 import { createId } from '../utils/id';
+import { normalizeReactComponentTreeContext } from '../utils/react';
 import { Transport } from './transport';
 
 type FormPayload = {
@@ -116,15 +118,22 @@ export class MonitorClient {
     });
   }
 
-  captureReactError(error: unknown, componentStack?: string) {
+  captureReactError(error: unknown, componentStack?: string | ReactComponentTreeContext) {
     const normalizedError = error instanceof Error ? error : new Error(String(error));
+    const reactContext = normalizeReactComponentTreeContext(componentStack);
     this.pushEvent({
       type: 'react_error',
       level: 'error',
       payload: {
         message: normalizedError.message,
         stack: normalizedError.stack,
-        componentStack,
+        componentStack: reactContext?.componentStack,
+        componentTree: reactContext?.componentTree,
+        reactFrames: reactContext?.frames,
+        failedComponent: reactContext?.failedComponent,
+        ownerComponent: reactContext?.ownerComponent,
+        rootComponent: reactContext?.rootComponent,
+        frameCount: reactContext?.frameCount,
       },
     });
   }

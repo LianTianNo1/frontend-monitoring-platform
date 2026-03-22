@@ -1,4 +1,5 @@
 import type { MonitorClient } from '../core/client';
+import { getResourceErrorContext } from '../utils/resource';
 
 export function registerErrorCollector(client: MonitorClient) {
   window.addEventListener('error', (event) => {
@@ -13,28 +14,11 @@ export function registerErrorCollector(client: MonitorClient) {
     }
 
     const target = event.target;
-    const resourceUrl =
-      target instanceof HTMLImageElement
-        ? target.currentSrc || target.src
-        : target instanceof HTMLScriptElement
-          ? target.src
-          : target instanceof HTMLLinkElement
-            ? target.href
-            : target instanceof HTMLSourceElement
-              ? target.src
-              : target instanceof HTMLMediaElement
-                ? target.currentSrc || target.src
-                : undefined;
 
     client.pushEvent({
       type: 'resource_error',
       level: 'warning',
-      payload: {
-        source: 'resource',
-        tagName: (target as HTMLElement | null)?.tagName,
-        currentSrc: resourceUrl,
-        outerHTML: target instanceof HTMLElement ? target.outerHTML.slice(0, 240) : undefined,
-      },
+      payload: getResourceErrorContext(target),
     });
   }, true);
 

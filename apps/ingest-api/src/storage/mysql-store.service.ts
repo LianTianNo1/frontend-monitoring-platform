@@ -243,6 +243,8 @@ type AlertNotificationRow = RowDataPacket & {
   rule_key: string;
   rule_name: string;
   status: string;
+  notification_type: string | null;
+  lifecycle_status: string | null;
   sent_to: string | null;
   subject: string;
   body: string;
@@ -251,10 +253,25 @@ type AlertNotificationRow = RowDataPacket & {
   trigger_value: number;
   threshold_value: number;
   sample_count: number;
+  action_note: string | null;
+  acted_by: string | null;
+  resolved_at: string | null;
   created_at: string;
 };
 
-export type AlertRuleKey = 'error_spike' | 'form_success_rate_drop';
+type AlertPolicyRow = RowDataPacket & {
+  id: number;
+  project_id: string | null;
+  default_recipients: string | null;
+  notify_on_trigger: number | boolean;
+  notify_on_recovery: number | boolean;
+  notify_on_ignore: number | boolean;
+  template_subject: string | null;
+  template_body: string | null;
+  updated_at: string;
+};
+
+export type AlertRuleKey = 'error_spike' | 'form_success_rate_drop' | 'http_failure_spike' | 'api_failure_rate_high';
 
 export type AlertRuleRecord = {
   projectId: string;
@@ -276,6 +293,8 @@ export type AlertNotificationRecord = {
   ruleKey: AlertRuleKey;
   ruleName: string;
   status: 'sent' | 'failed';
+  notificationType: 'triggered' | 'recovered' | 'ignored';
+  lifecycleStatus: 'active' | 'recovered' | 'ignored';
   sentTo: string;
   subject: string;
   body: string;
@@ -284,7 +303,21 @@ export type AlertNotificationRecord = {
   triggerValue: number;
   thresholdValue: number;
   sampleCount: number;
+  actionNote: string | null;
+  actedBy: string | null;
+  resolvedAt: string | null;
   createdAt: string;
+};
+
+export type AlertPolicyRecord = {
+  projectId: string;
+  defaultRecipients: string;
+  notifyOnTrigger: boolean;
+  notifyOnRecovery: boolean;
+  notifyOnIgnore: boolean;
+  templateSubject: string;
+  templateBody: string;
+  updatedAt: string | null;
 };
 
 export type AlertEvaluationSnapshot = {
@@ -293,6 +326,9 @@ export type AlertEvaluationSnapshot = {
   formSubmits: number;
   formSuccessCount: number;
   formSuccessRate: number;
+  apiRequestCount: number;
+  apiFailureCount: number;
+  apiFailureRate: number;
 };
 
 const DEFAULT_PROJECT_ID = 'project_web_store';
@@ -320,6 +356,50 @@ const DEFAULT_ALERT_RULES: Record<AlertRuleKey, Omit<AlertRuleRecord, 'projectId
     cooldownMinutes: 60,
     recipients: '',
   },
+  http_failure_spike: {
+    ruleKey: 'http_failure_spike',
+    name: '接口失败数激增',
+    enabled: true,
+    windowMinutes: 10,
+    thresholdCount: 15,
+    thresholdRate: null,
+    minSamples: 0,
+    cooldownMinutes: 20,
+    recipients: '',
+  },
+  api_failure_rate_high: {
+    ruleKey: 'api_failure_rate_high',
+    name: '接口失败率过高',
+    enabled: true,
+    windowMinutes: 15,
+    thresholdCount: null,
+    thresholdRate: 0.2,
+    minSamples: 20,
+    cooldownMinutes: 30,
+    recipients: '',
+  },
+};
+
+const DEFAULT_ALERT_POLICY: Omit<AlertPolicyRecord, 'projectId' | 'updatedAt'> = {
+  defaultRecipients: '',
+  notifyOnTrigger: true,
+  notifyOnRecovery: true,
+  notifyOnIgnore: false,
+  templateSubject: '[Monitor告警][{{projectId}}][{{notificationType}}] {{ruleName}}',
+  templateBody: [
+    '项目：{{projectId}}',
+    '规则：{{ruleName}}',
+    '通知类型：{{notificationType}}',
+    '触发值：{{triggerValue}}',
+    '阈值：{{thresholdValue}}',
+    '样本量：{{sampleCount}}',
+    '最近错误数：{{errorCount}}',
+    '表单成功率：{{formSuccessRatePct}}%',
+    '接口失败率：{{apiFailureRatePct}}%',
+    '详情：{{details}}',
+    '备注：{{actionNote}}',
+    '时间：{{timestamp}}',
+  ].join('\n'),
 };
 
 const dbConfig = {
@@ -472,6 +552,48 @@ export class MysqlStoreService implements OnModuleInit {
     return rows.map((row) => this.mapAlertRuleRow(row, projectId));
   }
 
+  async getAlertPolicy(projectId: string): Promise<AlertPolicyRecord> {
+    await this.ensureDefaultAlertPolicy(projectId);
+    const [result] = await this.pool.execute(
+      `SELECT project_id, default_recipients, notify_on_trigger, notify_on_recovery, notify_on_ignore, template_subject, template_body, updated_at
+       FROM monitor_alert_policies
+       WHERE project_id = ?
+       LIMIT 1`,
+      [projectId],
+    );
+
+    const rows = result as AlertPolicyRow[];
+    const row = rows[0];
+    return this.mapAlertPolicyRow(row, projectId);
+  }
+
+  async upsertAlertPolicy(input: AlertPolicyRecord): Promise<AlertPolicyRecord> {
+    await this.pool.execute(
+      `INSERT INTO monitor_alert_policies (
+         project_id, default_recipients, notify_on_trigger, notify_on_recovery, notify_on_ignore, template_subject, template_body
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         default_recipients = VALUES(default_recipients),
+         notify_on_trigger = VALUES(notify_on_trigger),
+         notify_on_recovery = VALUES(notify_on_recovery),
+         notify_on_ignore = VALUES(notify_on_ignore),
+         template_subject = VALUES(template_subject),
+         template_body = VALUES(template_body),
+         updated_at = CURRENT_TIMESTAMP`,
+      [
+        input.projectId,
+        input.defaultRecipients,
+        input.notifyOnTrigger ? 1 : 0,
+        input.notifyOnRecovery ? 1 : 0,
+        input.notifyOnIgnore ? 1 : 0,
+        input.templateSubject,
+        input.templateBody,
+      ],
+    );
+
+    return this.getAlertPolicy(input.projectId);
+  }
+
   async upsertAlertRule(input: AlertRuleRecord): Promise<AlertRuleRecord> {
     await this.pool.execute(
       `INSERT INTO monitor_alert_rules (
@@ -514,31 +636,16 @@ export class MysqlStoreService implements OnModuleInit {
 
   async listAlertNotifications(projectId: string, limit = 100): Promise<AlertNotificationRecord[]> {
     const [result] = await this.pool.execute(
-      `SELECT id, project_id, rule_key, rule_name, status, sent_to, subject, body, message_id, error_message, trigger_value, threshold_value, sample_count, created_at
-       FROM monitor_alert_notifications
-       WHERE project_id = ?
-       ORDER BY created_at DESC
-       LIMIT ?`,
-      [projectId, limit],
+      `SELECT id, project_id, rule_key, rule_name, status, notification_type, lifecycle_status, sent_to, subject, body, message_id, error_message, trigger_value, threshold_value, sample_count, action_note, acted_by, resolved_at, created_at
+        FROM monitor_alert_notifications
+        WHERE project_id = ?
+        ORDER BY created_at DESC
+        LIMIT ${this.toSafeLimit(limit)}`,
+      [projectId],
     );
 
     const rows = result as AlertNotificationRow[];
-    return rows.map((row) => ({
-      id: Number(row.id),
-      projectId: String(row.project_id ?? projectId),
-      ruleKey: row.rule_key as AlertRuleKey,
-      ruleName: row.rule_name,
-      status: row.status as 'sent' | 'failed',
-      sentTo: String(row.sent_to ?? ''),
-      subject: row.subject,
-      body: row.body,
-      messageId: row.message_id ? String(row.message_id) : null,
-      errorMessage: row.error_message ? String(row.error_message) : null,
-      triggerValue: Number(row.trigger_value ?? 0),
-      thresholdValue: Number(row.threshold_value ?? 0),
-      sampleCount: Number(row.sample_count ?? 0),
-      createdAt: new Date(String(row.created_at)).toISOString(),
-    }));
+    return rows.map((row) => this.mapAlertNotificationRow(row, projectId));
   }
 
   async recordAlertNotification(input: {
@@ -546,6 +653,8 @@ export class MysqlStoreService implements OnModuleInit {
     ruleKey: AlertRuleKey;
     ruleName: string;
     status: 'sent' | 'failed';
+    notificationType?: 'triggered' | 'recovered' | 'ignored';
+    lifecycleStatus?: 'active' | 'recovered' | 'ignored';
     sentTo: string;
     subject: string;
     body: string;
@@ -554,16 +663,21 @@ export class MysqlStoreService implements OnModuleInit {
     triggerValue: number;
     thresholdValue: number;
     sampleCount: number;
+    actionNote?: string | null;
+    actedBy?: string | null;
+    resolvedAt?: string | null;
   }) {
     await this.pool.execute(
       `INSERT INTO monitor_alert_notifications (
-         project_id, rule_key, rule_name, status, sent_to, subject, body, message_id, error_message, trigger_value, threshold_value, sample_count
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         project_id, rule_key, rule_name, status, notification_type, lifecycle_status, sent_to, subject, body, message_id, error_message, trigger_value, threshold_value, sample_count, action_note, acted_by, resolved_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.projectId,
         input.ruleKey,
         input.ruleName,
         input.status,
+        input.notificationType ?? 'triggered',
+        input.lifecycleStatus ?? 'active',
         input.sentTo,
         input.subject,
         input.body,
@@ -572,17 +686,20 @@ export class MysqlStoreService implements OnModuleInit {
         input.triggerValue,
         input.thresholdValue,
         input.sampleCount,
+        input.actionNote ?? null,
+        input.actedBy ?? null,
+        input.resolvedAt ? new Date(input.resolvedAt) : null,
       ],
     );
   }
 
   async getLatestAlertNotification(projectId: string, ruleKey: AlertRuleKey) {
     const [result] = await this.pool.execute(
-      `SELECT id, project_id, rule_key, rule_name, status, sent_to, subject, body, message_id, error_message, trigger_value, threshold_value, sample_count, created_at
+      `SELECT id, project_id, rule_key, rule_name, status, notification_type, lifecycle_status, sent_to, subject, body, message_id, error_message, trigger_value, threshold_value, sample_count, action_note, acted_by, resolved_at, created_at
        FROM monitor_alert_notifications
-       WHERE project_id = ? AND rule_key = ?
-       ORDER BY created_at DESC
-       LIMIT 1`,
+        WHERE project_id = ? AND rule_key = ?
+        ORDER BY created_at DESC
+        LIMIT 1`,
       [projectId, ruleKey],
     );
 
@@ -592,22 +709,46 @@ export class MysqlStoreService implements OnModuleInit {
       return null;
     }
 
-    return {
-      id: Number(row.id),
-      projectId: String(row.project_id ?? projectId),
-      ruleKey: row.rule_key as AlertRuleKey,
-      ruleName: row.rule_name,
-      status: row.status as 'sent' | 'failed',
-      sentTo: String(row.sent_to ?? ''),
-      subject: row.subject,
-      body: row.body,
-      messageId: row.message_id ? String(row.message_id) : null,
-      errorMessage: row.error_message ? String(row.error_message) : null,
-      triggerValue: Number(row.trigger_value ?? 0),
-      thresholdValue: Number(row.threshold_value ?? 0),
-      sampleCount: Number(row.sample_count ?? 0),
-      createdAt: new Date(String(row.created_at)).toISOString(),
-    } satisfies AlertNotificationRecord;
+    return this.mapAlertNotificationRow(row, projectId);
+  }
+
+  async getActiveAlertNotification(projectId: string, ruleKey: AlertRuleKey) {
+    const [result] = await this.pool.execute(
+      `SELECT id, project_id, rule_key, rule_name, status, notification_type, lifecycle_status, sent_to, subject, body, message_id, error_message, trigger_value, threshold_value, sample_count, action_note, acted_by, resolved_at, created_at
+       FROM monitor_alert_notifications
+       WHERE project_id = ? AND rule_key = ? AND lifecycle_status = 'active'
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [projectId, ruleKey],
+    );
+
+    const rows = result as AlertNotificationRow[];
+    const row = rows[0];
+    return row ? this.mapAlertNotificationRow(row, projectId) : null;
+  }
+
+  async updateAlertNotificationLifecycle(input: {
+    notificationId: number;
+    lifecycleStatus: 'active' | 'recovered' | 'ignored';
+    actionNote?: string | null;
+    actedBy?: string | null;
+    resolvedAt?: string | null;
+  }) {
+    await this.pool.execute(
+      `UPDATE monitor_alert_notifications
+       SET lifecycle_status = ?,
+           action_note = ?,
+           acted_by = ?,
+           resolved_at = ?
+       WHERE id = ?`,
+      [
+        input.lifecycleStatus,
+        input.actionNote ?? null,
+        input.actedBy ?? null,
+        input.resolvedAt ? new Date(input.resolvedAt) : null,
+        input.notificationId,
+      ],
+    );
   }
 
   async getAlertEvaluationSnapshot(projectId: string): Promise<AlertEvaluationSnapshot> {
@@ -625,11 +766,21 @@ export class MysqlStoreService implements OnModuleInit {
        WHERE project_id = ? AND type = 'form' AND timestamp >= DATE_SUB(NOW(), INTERVAL 30 MINUTE)`,
       [projectId],
     );
+    const [httpResult] = await this.pool.execute(
+      `SELECT COUNT(*) AS total_count,
+              SUM(CASE WHEN level IN ('warning', 'error', 'fatal') THEN 1 ELSE 0 END) AS failed_count
+       FROM monitor_events
+       WHERE project_id = ? AND type IN ('http', 'xhr') AND timestamp >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)`,
+      [projectId],
+    );
 
     const errorRows = errorResult as CountRow[];
     const formRows = formResult as Array<RowDataPacket & { total_count: number; success_count: number }>;
+    const httpRows = httpResult as Array<RowDataPacket & { total_count: number; failed_count: number }>;
     const total = Number(formRows[0]?.total_count ?? 0);
     const success = Number(formRows[0]?.success_count ?? 0);
+    const httpTotal = Number(httpRows[0]?.total_count ?? 0);
+    const httpFailed = Number(httpRows[0]?.failed_count ?? 0);
 
     return {
       projectId,
@@ -637,6 +788,9 @@ export class MysqlStoreService implements OnModuleInit {
       formSubmits: total,
       formSuccessCount: success,
       formSuccessRate: total ? success / total : 1,
+      apiRequestCount: httpTotal,
+      apiFailureCount: httpFailed,
+      apiFailureRate: httpTotal ? httpFailed / httpTotal : 0,
     };
   }
 
@@ -1552,6 +1706,8 @@ export class MysqlStoreService implements OnModuleInit {
         rule_key VARCHAR(64) NOT NULL,
         rule_name VARCHAR(128) NOT NULL,
         status VARCHAR(32) NOT NULL,
+        notification_type VARCHAR(32) NOT NULL DEFAULT 'triggered',
+        lifecycle_status VARCHAR(32) NOT NULL DEFAULT 'active',
         sent_to TEXT NULL,
         subject VARCHAR(255) NOT NULL,
         body LONGTEXT NOT NULL,
@@ -1560,13 +1716,39 @@ export class MysqlStoreService implements OnModuleInit {
         trigger_value DECIMAL(12,4) NOT NULL DEFAULT 0,
         threshold_value DECIMAL(12,4) NOT NULL DEFAULT 0,
         sample_count INT NOT NULL DEFAULT 0,
+        action_note TEXT NULL,
+        acted_by VARCHAR(128) NULL,
+        resolved_at DATETIME NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_alert_notification_project (project_id),
         INDEX idx_alert_notification_rule (project_id, rule_key, created_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
 
+    await this.ensureColumn('monitor_alert_notifications', 'notification_type', `VARCHAR(32) NOT NULL DEFAULT 'triggered' AFTER status`);
+    await this.ensureColumn('monitor_alert_notifications', 'lifecycle_status', `VARCHAR(32) NOT NULL DEFAULT 'active' AFTER notification_type`);
+    await this.ensureColumn('monitor_alert_notifications', 'action_note', 'TEXT NULL AFTER sample_count');
+    await this.ensureColumn('monitor_alert_notifications', 'acted_by', 'VARCHAR(128) NULL AFTER action_note');
+    await this.ensureColumn('monitor_alert_notifications', 'resolved_at', 'DATETIME NULL AFTER acted_by');
+
+    await this.pool.execute(`
+      CREATE TABLE IF NOT EXISTS monitor_alert_policies (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        project_id VARCHAR(128) NOT NULL,
+        default_recipients TEXT NULL,
+        notify_on_trigger TINYINT(1) NOT NULL DEFAULT 1,
+        notify_on_recovery TINYINT(1) NOT NULL DEFAULT 1,
+        notify_on_ignore TINYINT(1) NOT NULL DEFAULT 0,
+        template_subject VARCHAR(255) NOT NULL,
+        template_body LONGTEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uk_alert_policy_project (project_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+
     await this.ensureDefaultAlertRules(DEFAULT_PROJECT_ID);
+    await this.ensureDefaultAlertPolicy(DEFAULT_PROJECT_ID);
   }
 
   private async ensureColumn(tableName: string, columnName: string, definition: string) {
@@ -1674,6 +1856,51 @@ export class MysqlStoreService implements OnModuleInit {
     };
   }
 
+  private mapAlertPolicyRow(row: AlertPolicyRow | undefined, fallbackProjectId: string): AlertPolicyRecord {
+    if (!row) {
+      return {
+        projectId: fallbackProjectId,
+        ...DEFAULT_ALERT_POLICY,
+        updatedAt: null,
+      };
+    }
+
+    return {
+      projectId: String(row.project_id ?? fallbackProjectId),
+      defaultRecipients: String(row.default_recipients ?? ''),
+      notifyOnTrigger: Boolean(row.notify_on_trigger),
+      notifyOnRecovery: Boolean(row.notify_on_recovery),
+      notifyOnIgnore: Boolean(row.notify_on_ignore),
+      templateSubject: String(row.template_subject ?? DEFAULT_ALERT_POLICY.templateSubject),
+      templateBody: String(row.template_body ?? DEFAULT_ALERT_POLICY.templateBody),
+      updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+    };
+  }
+
+  private mapAlertNotificationRow(row: AlertNotificationRow, fallbackProjectId: string): AlertNotificationRecord {
+    return {
+      id: Number(row.id),
+      projectId: String(row.project_id ?? fallbackProjectId),
+      ruleKey: row.rule_key as AlertRuleKey,
+      ruleName: row.rule_name,
+      status: row.status as 'sent' | 'failed',
+      notificationType: (row.notification_type ?? 'triggered') as 'triggered' | 'recovered' | 'ignored',
+      lifecycleStatus: (row.lifecycle_status ?? 'active') as 'active' | 'recovered' | 'ignored',
+      sentTo: String(row.sent_to ?? ''),
+      subject: row.subject,
+      body: row.body,
+      messageId: row.message_id ? String(row.message_id) : null,
+      errorMessage: row.error_message ? String(row.error_message) : null,
+      triggerValue: Number(row.trigger_value ?? 0),
+      thresholdValue: Number(row.threshold_value ?? 0),
+      sampleCount: Number(row.sample_count ?? 0),
+      actionNote: row.action_note ? String(row.action_note) : null,
+      actedBy: row.acted_by ? String(row.acted_by) : null,
+      resolvedAt: row.resolved_at ? new Date(String(row.resolved_at)).toISOString() : null,
+      createdAt: new Date(String(row.created_at)).toISOString(),
+    };
+  }
+
   private async ensureDefaultAlertRules(projectId: string) {
     for (const rule of Object.values(DEFAULT_ALERT_RULES)) {
       await this.pool.execute(
@@ -1695,6 +1922,33 @@ export class MysqlStoreService implements OnModuleInit {
         ],
       );
     }
+  }
+
+  private async ensureDefaultAlertPolicy(projectId: string) {
+    await this.pool.execute(
+      `INSERT INTO monitor_alert_policies (
+         project_id, default_recipients, notify_on_trigger, notify_on_recovery, notify_on_ignore, template_subject, template_body
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE project_id = project_id`,
+      [
+        projectId,
+        DEFAULT_ALERT_POLICY.defaultRecipients,
+        DEFAULT_ALERT_POLICY.notifyOnTrigger ? 1 : 0,
+        DEFAULT_ALERT_POLICY.notifyOnRecovery ? 1 : 0,
+        DEFAULT_ALERT_POLICY.notifyOnIgnore ? 1 : 0,
+        DEFAULT_ALERT_POLICY.templateSubject,
+        DEFAULT_ALERT_POLICY.templateBody,
+      ],
+    );
+  }
+
+  private toSafeLimit(limit: number) {
+    const normalized = Number(limit);
+    if (!Number.isFinite(normalized) || normalized <= 0) {
+      return 100;
+    }
+
+    return Math.min(Math.floor(normalized), 500);
   }
 
   private buildEventWhereClause(filters: MonitorQueryFilters) {
