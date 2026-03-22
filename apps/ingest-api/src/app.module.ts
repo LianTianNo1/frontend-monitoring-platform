@@ -16,6 +16,8 @@ import { ReleasesService } from './releases/releases.service';
 import { StorageModule } from './storage/storage.module';
 import { SmtpSettingsController } from './smtp/smtp-settings.controller';
 import { SmtpSettingsService } from './smtp/smtp-settings.service';
+import { AlertsController } from './alerts/alerts.controller';
+import { AlertsService } from './alerts/alerts.service';
 
 @Module({
   imports: [StorageModule],
@@ -28,6 +30,7 @@ import { SmtpSettingsService } from './smtp/smtp-settings.service';
     ReplaysController,
     FormsController,
     SmtpSettingsController,
+    AlertsController,
   ],
   providers: [
     IngestService,
@@ -38,6 +41,7 @@ import { SmtpSettingsService } from './smtp/smtp-settings.service';
     ReplaysService,
     FormsService,
     SmtpSettingsService,
+    AlertsService,
   ],
 })
 export class AppModule {}

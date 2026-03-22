@@ -20,12 +20,23 @@ type TestSmtpDto = {
   text?: string;
 };
 
+export type SendProjectMailInput = {
+  projectId?: string;
+  to?: string;
+  subject: string;
+  text: string;
+};
+
 @Injectable()
 export class SmtpSettingsService {
   constructor(@Inject(MysqlStoreService) private readonly mysqlStoreService: MysqlStoreService) {}
 
   getSettings(projectId?: string) {
     return this.mysqlStoreService.getSmtpSettings(projectId?.trim() || 'project_web_store');
+  }
+
+  getResolvedSettings(projectId?: string) {
+    return this.mysqlStoreService.getResolvedSmtpSettings(projectId?.trim() || 'project_web_store');
   }
 
   async updateSettings(input: UpdateSmtpSettingsDto) {
@@ -43,7 +54,24 @@ export class SmtpSettingsService {
   }
 
   async sendTestMail(input: TestSmtpDto) {
-    const settings = await this.mysqlStoreService.getSmtpSettings(input.projectId?.trim() || 'project_web_store');
+    try {
+      return await this.sendProjectMail({
+        projectId: input.projectId,
+        to: input.to,
+        subject: input.subject?.trim() || 'SMTP 测试邮件',
+        text: input.text?.trim() || `这是一封来自 frontend-monitoring-platform 的 SMTP 测试邮件。\n\n发送时间：${new Date().toISOString()}`,
+      });
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+
+      throw new BadRequestException(error instanceof Error ? error.message : 'SMTP 测试失败');
+    }
+  }
+
+  async sendProjectMail(input: SendProjectMailInput) {
+    const settings = await this.getResolvedSettings(input.projectId);
     this.ensureConfigured(settings);
 
     try {
@@ -70,8 +98,8 @@ export class SmtpSettingsService {
       const info = await transporter.sendMail({
         from: settings.from,
         to: target,
-        subject: input.subject?.trim() || 'SMTP 测试邮件',
-        text: input.text?.trim() || `这是一封来自 frontend-monitoring-platform 的 SMTP 测试邮件。\n\n发送时间：${new Date().toISOString()}`,
+        subject: input.subject.trim(),
+        text: input.text,
       });
 
       return {
@@ -80,8 +108,15 @@ export class SmtpSettingsService {
         accepted: info.accepted,
         rejected: info.rejected,
         response: info.response,
+        target,
+        from: settings.from,
+        projectId: settings.projectId,
       };
     } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+
       throw new BadRequestException(this.formatSmtpError(error, settings));
     }
   }

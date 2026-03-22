@@ -32,6 +32,47 @@ export type SendTestEmailInput = {
   text?: string;
 };
 
+export type AlertRuleKey = 'error_spike' | 'form_success_rate_drop';
+
+export type AlertRule = {
+  projectId: string;
+  ruleKey: AlertRuleKey;
+  name: string;
+  enabled: boolean;
+  windowMinutes: number;
+  thresholdCount: number | null;
+  thresholdRate: number | null;
+  minSamples: number;
+  cooldownMinutes: number;
+  recipients: string;
+  updatedAt: string | null;
+};
+
+export type AlertNotification = {
+  id: number;
+  projectId: string;
+  ruleKey: AlertRuleKey;
+  ruleName: string;
+  status: 'sent' | 'failed';
+  sentTo: string;
+  subject: string;
+  body: string;
+  messageId: string | null;
+  errorMessage: string | null;
+  triggerValue: number;
+  thresholdValue: number;
+  sampleCount: number;
+  createdAt: string;
+};
+
+export type AlertSnapshot = {
+  projectId: string;
+  errorCount: number;
+  formSubmits: number;
+  formSuccessCount: number;
+  formSuccessRate: number;
+};
+
 function toQueryString(filters?: MonitorQueryFilters) {
   if (!filters) {
     return '';
@@ -205,6 +246,22 @@ export function sendTestEmail(input: SendTestEmailInput) {
     rejected: unknown[];
     response: string;
   }>('/settings/smtp/test', 'POST', input);
+}
+
+export function fetchAlertRules(projectId: string) {
+  return request<AlertRule[]>(`/settings/alerts/rules?projectId=${encodeURIComponent(projectId)}`);
+}
+
+export function saveAlertRule(input: Omit<AlertRule, 'updatedAt'> & { updatedAt?: string | null }) {
+  return requestWithBody<AlertRule>('/settings/alerts/rules', 'PATCH', input);
+}
+
+export function fetchAlertNotifications(projectId: string) {
+  return request<AlertNotification[]>(`/settings/alerts/notifications?projectId=${encodeURIComponent(projectId)}`);
+}
+
+export function fetchAlertSnapshot(projectId: string) {
+  return request<AlertSnapshot>(`/settings/alerts/snapshot?projectId=${encodeURIComponent(projectId)}`);
 }
 
 export { API_BASE_URL };

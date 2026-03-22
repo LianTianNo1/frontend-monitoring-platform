@@ -221,6 +221,107 @@ export type SmtpSettingsRecord = {
   updatedAt: string | null;
 };
 
+type AlertRuleRow = RowDataPacket & {
+  id: number;
+  project_id: string | null;
+  rule_key: string;
+  name: string;
+  enabled: number | boolean;
+  window_minutes: number;
+  threshold_count: number | null;
+  threshold_rate: number | null;
+  min_samples: number;
+  cooldown_minutes: number;
+  recipients: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type AlertNotificationRow = RowDataPacket & {
+  id: number;
+  project_id: string | null;
+  rule_key: string;
+  rule_name: string;
+  status: string;
+  sent_to: string | null;
+  subject: string;
+  body: string;
+  message_id: string | null;
+  error_message: string | null;
+  trigger_value: number;
+  threshold_value: number;
+  sample_count: number;
+  created_at: string;
+};
+
+export type AlertRuleKey = 'error_spike' | 'form_success_rate_drop';
+
+export type AlertRuleRecord = {
+  projectId: string;
+  ruleKey: AlertRuleKey;
+  name: string;
+  enabled: boolean;
+  windowMinutes: number;
+  thresholdCount: number | null;
+  thresholdRate: number | null;
+  minSamples: number;
+  cooldownMinutes: number;
+  recipients: string;
+  updatedAt: string | null;
+};
+
+export type AlertNotificationRecord = {
+  id: number;
+  projectId: string;
+  ruleKey: AlertRuleKey;
+  ruleName: string;
+  status: 'sent' | 'failed';
+  sentTo: string;
+  subject: string;
+  body: string;
+  messageId: string | null;
+  errorMessage: string | null;
+  triggerValue: number;
+  thresholdValue: number;
+  sampleCount: number;
+  createdAt: string;
+};
+
+export type AlertEvaluationSnapshot = {
+  projectId: string;
+  errorCount: number;
+  formSubmits: number;
+  formSuccessCount: number;
+  formSuccessRate: number;
+};
+
+const DEFAULT_PROJECT_ID = 'project_web_store';
+
+const DEFAULT_ALERT_RULES: Record<AlertRuleKey, Omit<AlertRuleRecord, 'projectId' | 'updatedAt'>> = {
+  error_spike: {
+    ruleKey: 'error_spike',
+    name: '高频错误告警',
+    enabled: true,
+    windowMinutes: 10,
+    thresholdCount: 20,
+    thresholdRate: null,
+    minSamples: 0,
+    cooldownMinutes: 30,
+    recipients: '',
+  },
+  form_success_rate_drop: {
+    ruleKey: 'form_success_rate_drop',
+    name: '表单成功率异常',
+    enabled: true,
+    windowMinutes: 30,
+    thresholdCount: null,
+    thresholdRate: 0.8,
+    minSamples: 20,
+    cooldownMinutes: 60,
+    recipients: '',
+  },
+};
+
 const dbConfig = {
   host: process.env.MONITOR_DB_HOST ?? '127.0.0.1',
   port: Number(process.env.MONITOR_DB_PORT ?? '3306'),
@@ -321,6 +422,23 @@ export class MysqlStoreService implements OnModuleInit {
     };
   }
 
+  async getResolvedSmtpSettings(projectId: string): Promise<SmtpSettingsRecord> {
+    const current = await this.getSmtpSettings(projectId);
+    if (current.host && current.user && current.pass && current.from && current.to) {
+      return current;
+    }
+
+    if (projectId === DEFAULT_PROJECT_ID) {
+      return current;
+    }
+
+    const fallback = await this.getSmtpSettings(DEFAULT_PROJECT_ID);
+    return {
+      ...fallback,
+      projectId,
+    };
+  }
+
   async upsertSmtpSettings(input: Omit<SmtpSettingsRecord, 'updatedAt'>): Promise<SmtpSettingsRecord> {
     await this.pool.execute(
       `INSERT INTO monitor_smtp_settings (project_id, host, port, secure, username, password, from_email, to_email)
@@ -338,6 +456,188 @@ export class MysqlStoreService implements OnModuleInit {
     );
 
     return this.getSmtpSettings(input.projectId);
+  }
+
+  async getAlertRules(projectId: string): Promise<AlertRuleRecord[]> {
+    await this.ensureDefaultAlertRules(projectId);
+    const [result] = await this.pool.execute(
+      `SELECT project_id, rule_key, name, enabled, window_minutes, threshold_count, threshold_rate, min_samples, cooldown_minutes, recipients, updated_at
+       FROM monitor_alert_rules
+       WHERE project_id = ?
+       ORDER BY rule_key ASC`,
+      [projectId],
+    );
+
+    const rows = result as AlertRuleRow[];
+    return rows.map((row) => this.mapAlertRuleRow(row, projectId));
+  }
+
+  async upsertAlertRule(input: AlertRuleRecord): Promise<AlertRuleRecord> {
+    await this.pool.execute(
+      `INSERT INTO monitor_alert_rules (
+         project_id, rule_key, name, enabled, window_minutes, threshold_count, threshold_rate, min_samples, cooldown_minutes, recipients
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         name = VALUES(name),
+         enabled = VALUES(enabled),
+         window_minutes = VALUES(window_minutes),
+         threshold_count = VALUES(threshold_count),
+         threshold_rate = VALUES(threshold_rate),
+         min_samples = VALUES(min_samples),
+         cooldown_minutes = VALUES(cooldown_minutes),
+         recipients = VALUES(recipients),
+         updated_at = CURRENT_TIMESTAMP`,
+      [
+        input.projectId,
+        input.ruleKey,
+        input.name,
+        input.enabled ? 1 : 0,
+        input.windowMinutes,
+        input.thresholdCount,
+        input.thresholdRate,
+        input.minSamples,
+        input.cooldownMinutes,
+        input.recipients,
+      ],
+    );
+
+    const [result] = await this.pool.execute(
+      `SELECT project_id, rule_key, name, enabled, window_minutes, threshold_count, threshold_rate, min_samples, cooldown_minutes, recipients, updated_at
+       FROM monitor_alert_rules
+       WHERE project_id = ? AND rule_key = ?
+       LIMIT 1`,
+      [input.projectId, input.ruleKey],
+    );
+    const rows = result as AlertRuleRow[];
+    return this.mapAlertRuleRow(rows[0], input.projectId);
+  }
+
+  async listAlertNotifications(projectId: string, limit = 100): Promise<AlertNotificationRecord[]> {
+    const [result] = await this.pool.execute(
+      `SELECT id, project_id, rule_key, rule_name, status, sent_to, subject, body, message_id, error_message, trigger_value, threshold_value, sample_count, created_at
+       FROM monitor_alert_notifications
+       WHERE project_id = ?
+       ORDER BY created_at DESC
+       LIMIT ?`,
+      [projectId, limit],
+    );
+
+    const rows = result as AlertNotificationRow[];
+    return rows.map((row) => ({
+      id: Number(row.id),
+      projectId: String(row.project_id ?? projectId),
+      ruleKey: row.rule_key as AlertRuleKey,
+      ruleName: row.rule_name,
+      status: row.status as 'sent' | 'failed',
+      sentTo: String(row.sent_to ?? ''),
+      subject: row.subject,
+      body: row.body,
+      messageId: row.message_id ? String(row.message_id) : null,
+      errorMessage: row.error_message ? String(row.error_message) : null,
+      triggerValue: Number(row.trigger_value ?? 0),
+      thresholdValue: Number(row.threshold_value ?? 0),
+      sampleCount: Number(row.sample_count ?? 0),
+      createdAt: new Date(String(row.created_at)).toISOString(),
+    }));
+  }
+
+  async recordAlertNotification(input: {
+    projectId: string;
+    ruleKey: AlertRuleKey;
+    ruleName: string;
+    status: 'sent' | 'failed';
+    sentTo: string;
+    subject: string;
+    body: string;
+    messageId?: string | null;
+    errorMessage?: string | null;
+    triggerValue: number;
+    thresholdValue: number;
+    sampleCount: number;
+  }) {
+    await this.pool.execute(
+      `INSERT INTO monitor_alert_notifications (
+         project_id, rule_key, rule_name, status, sent_to, subject, body, message_id, error_message, trigger_value, threshold_value, sample_count
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.projectId,
+        input.ruleKey,
+        input.ruleName,
+        input.status,
+        input.sentTo,
+        input.subject,
+        input.body,
+        input.messageId ?? null,
+        input.errorMessage ?? null,
+        input.triggerValue,
+        input.thresholdValue,
+        input.sampleCount,
+      ],
+    );
+  }
+
+  async getLatestAlertNotification(projectId: string, ruleKey: AlertRuleKey) {
+    const [result] = await this.pool.execute(
+      `SELECT id, project_id, rule_key, rule_name, status, sent_to, subject, body, message_id, error_message, trigger_value, threshold_value, sample_count, created_at
+       FROM monitor_alert_notifications
+       WHERE project_id = ? AND rule_key = ?
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [projectId, ruleKey],
+    );
+
+    const rows = result as AlertNotificationRow[];
+    const row = rows[0];
+    if (!row) {
+      return null;
+    }
+
+    return {
+      id: Number(row.id),
+      projectId: String(row.project_id ?? projectId),
+      ruleKey: row.rule_key as AlertRuleKey,
+      ruleName: row.rule_name,
+      status: row.status as 'sent' | 'failed',
+      sentTo: String(row.sent_to ?? ''),
+      subject: row.subject,
+      body: row.body,
+      messageId: row.message_id ? String(row.message_id) : null,
+      errorMessage: row.error_message ? String(row.error_message) : null,
+      triggerValue: Number(row.trigger_value ?? 0),
+      thresholdValue: Number(row.threshold_value ?? 0),
+      sampleCount: Number(row.sample_count ?? 0),
+      createdAt: new Date(String(row.created_at)).toISOString(),
+    } satisfies AlertNotificationRecord;
+  }
+
+  async getAlertEvaluationSnapshot(projectId: string): Promise<AlertEvaluationSnapshot> {
+    const [errorResult] = await this.pool.execute(
+      `SELECT COUNT(*) AS count
+       FROM monitor_events
+       WHERE project_id = ? AND level = 'error' AND timestamp >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)`,
+      [projectId],
+    );
+    const [formResult] = await this.pool.execute(
+      `SELECT
+         COUNT(*) AS total_count,
+         SUM(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.status')) = 'submit_success' THEN 1 ELSE 0 END) AS success_count
+       FROM monitor_events
+       WHERE project_id = ? AND type = 'form' AND timestamp >= DATE_SUB(NOW(), INTERVAL 30 MINUTE)`,
+      [projectId],
+    );
+
+    const errorRows = errorResult as CountRow[];
+    const formRows = formResult as Array<RowDataPacket & { total_count: number; success_count: number }>;
+    const total = Number(formRows[0]?.total_count ?? 0);
+    const success = Number(formRows[0]?.success_count ?? 0);
+
+    return {
+      projectId,
+      errorCount: Number(errorRows[0]?.count ?? 0),
+      formSubmits: total,
+      formSuccessCount: success,
+      formSuccessRate: total ? success / total : 1,
+    };
   }
 
   async getProjects(): Promise<ProjectSummary[]> {
@@ -1156,8 +1456,8 @@ export class MysqlStoreService implements OnModuleInit {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
 
-    await this.pool.execute('ALTER TABLE monitor_events ADD COLUMN IF NOT EXISTS project_id VARCHAR(128) NULL AFTER app_id');
-    await this.pool.execute('ALTER TABLE monitor_events ADD INDEX IF NOT EXISTS idx_events_project (project_id)');
+    await this.ensureColumn('monitor_events', 'project_id', 'VARCHAR(128) NULL AFTER app_id');
+    await this.ensureIndex('monitor_events', 'idx_events_project', 'project_id');
     await this.pool.execute('UPDATE monitor_events SET project_id = app_id WHERE project_id IS NULL');
 
     await this.pool.execute(`
@@ -1175,8 +1475,8 @@ export class MysqlStoreService implements OnModuleInit {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
 
-    await this.pool.execute('ALTER TABLE monitor_replays ADD COLUMN IF NOT EXISTS project_id VARCHAR(128) NULL AFTER session_id');
-    await this.pool.execute('ALTER TABLE monitor_replays ADD INDEX IF NOT EXISTS idx_replays_project (project_id)');
+    await this.ensureColumn('monitor_replays', 'project_id', 'VARCHAR(128) NULL AFTER session_id');
+    await this.ensureIndex('monitor_replays', 'idx_replays_project', 'project_id');
 
     await this.pool.execute(`
       CREATE TABLE IF NOT EXISTS monitor_releases (
@@ -1193,8 +1493,8 @@ export class MysqlStoreService implements OnModuleInit {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
 
-    await this.pool.execute('ALTER TABLE monitor_releases ADD COLUMN IF NOT EXISTS project_id VARCHAR(128) NULL FIRST');
-    await this.pool.execute('ALTER TABLE monitor_releases ADD INDEX IF NOT EXISTS idx_releases_project (project_id)');
+    await this.ensureColumn('monitor_releases', 'project_id', 'VARCHAR(128) NULL FIRST');
+    await this.ensureIndex('monitor_releases', 'idx_releases_project', 'project_id');
 
     await this.pool.execute(`
       CREATE TABLE IF NOT EXISTS monitor_issue_meta (
@@ -1221,9 +1521,103 @@ export class MysqlStoreService implements OnModuleInit {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
 
-    await this.pool.execute('ALTER TABLE monitor_smtp_settings ADD COLUMN IF NOT EXISTS project_id VARCHAR(128) NULL AFTER id');
+    await this.ensureColumn('monitor_smtp_settings', 'project_id', 'VARCHAR(128) NULL AFTER id');
     await this.pool.execute('UPDATE monitor_smtp_settings SET project_id = COALESCE(project_id, "project_web_store") WHERE project_id IS NULL');
-    await this.pool.execute('ALTER TABLE monitor_smtp_settings ADD UNIQUE INDEX IF NOT EXISTS uk_smtp_project (project_id)');
+    await this.ensureUniqueIndex('monitor_smtp_settings', 'uk_smtp_project', 'project_id');
+
+    await this.pool.execute(`
+      CREATE TABLE IF NOT EXISTS monitor_alert_rules (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        project_id VARCHAR(128) NOT NULL,
+        rule_key VARCHAR(64) NOT NULL,
+        name VARCHAR(128) NOT NULL,
+        enabled TINYINT(1) NOT NULL DEFAULT 1,
+        window_minutes INT NOT NULL,
+        threshold_count INT NULL,
+        threshold_rate DECIMAL(8,4) NULL,
+        min_samples INT NOT NULL DEFAULT 0,
+        cooldown_minutes INT NOT NULL DEFAULT 30,
+        recipients TEXT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uk_alert_project_rule (project_id, rule_key),
+        INDEX idx_alert_project (project_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+
+    await this.pool.execute(`
+      CREATE TABLE IF NOT EXISTS monitor_alert_notifications (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        project_id VARCHAR(128) NOT NULL,
+        rule_key VARCHAR(64) NOT NULL,
+        rule_name VARCHAR(128) NOT NULL,
+        status VARCHAR(32) NOT NULL,
+        sent_to TEXT NULL,
+        subject VARCHAR(255) NOT NULL,
+        body LONGTEXT NOT NULL,
+        message_id VARCHAR(255) NULL,
+        error_message TEXT NULL,
+        trigger_value DECIMAL(12,4) NOT NULL DEFAULT 0,
+        threshold_value DECIMAL(12,4) NOT NULL DEFAULT 0,
+        sample_count INT NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_alert_notification_project (project_id),
+        INDEX idx_alert_notification_rule (project_id, rule_key, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+
+    await this.ensureDefaultAlertRules(DEFAULT_PROJECT_ID);
+  }
+
+  private async ensureColumn(tableName: string, columnName: string, definition: string) {
+    const [result] = await this.pool.query(
+      `SELECT COUNT(*) AS count
+       FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE()
+         AND TABLE_NAME = ${this.escape(tableName)}
+         AND COLUMN_NAME = ${this.escape(columnName)}`,
+    );
+
+    const rows = result as CountRow[];
+    if (Number(rows[0]?.count ?? 0) > 0) {
+      return;
+    }
+
+    await this.pool.execute(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition}`);
+  }
+
+  private async ensureIndex(tableName: string, indexName: string, columnList: string) {
+    const [result] = await this.pool.query(
+      `SELECT COUNT(*) AS count
+       FROM information_schema.STATISTICS
+       WHERE TABLE_SCHEMA = DATABASE()
+         AND TABLE_NAME = ${this.escape(tableName)}
+         AND INDEX_NAME = ${this.escape(indexName)}`,
+    );
+
+    const rows = result as CountRow[];
+    if (Number(rows[0]?.count ?? 0) > 0) {
+      return;
+    }
+
+    await this.pool.execute(`ALTER TABLE ${tableName} ADD INDEX ${indexName} (${columnList})`);
+  }
+
+  private async ensureUniqueIndex(tableName: string, indexName: string, columnList: string) {
+    const [result] = await this.pool.query(
+      `SELECT COUNT(*) AS count
+       FROM information_schema.STATISTICS
+       WHERE TABLE_SCHEMA = DATABASE()
+         AND TABLE_NAME = ${this.escape(tableName)}
+         AND INDEX_NAME = ${this.escape(indexName)}`,
+    );
+
+    const rows = result as CountRow[];
+    if (Number(rows[0]?.count ?? 0) > 0) {
+      return;
+    }
+
+    await this.pool.execute(`ALTER TABLE ${tableName} ADD UNIQUE INDEX ${indexName} (${columnList})`);
   }
 
   private async seedProjects() {
@@ -1262,6 +1656,45 @@ export class MysqlStoreService implements OnModuleInit {
 
   private buildFingerprint(message: string, url: string) {
     return `${message}@@${this.toPathname(url)}`;
+  }
+
+  private mapAlertRuleRow(row: AlertRuleRow, fallbackProjectId: string): AlertRuleRecord {
+    return {
+      projectId: String(row.project_id ?? fallbackProjectId),
+      ruleKey: row.rule_key as AlertRuleKey,
+      name: row.name,
+      enabled: Boolean(row.enabled),
+      windowMinutes: Number(row.window_minutes),
+      thresholdCount: row.threshold_count == null ? null : Number(row.threshold_count),
+      thresholdRate: row.threshold_rate == null ? null : Number(row.threshold_rate),
+      minSamples: Number(row.min_samples ?? 0),
+      cooldownMinutes: Number(row.cooldown_minutes ?? 0),
+      recipients: String(row.recipients ?? ''),
+      updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+    };
+  }
+
+  private async ensureDefaultAlertRules(projectId: string) {
+    for (const rule of Object.values(DEFAULT_ALERT_RULES)) {
+      await this.pool.execute(
+        `INSERT INTO monitor_alert_rules (
+           project_id, rule_key, name, enabled, window_minutes, threshold_count, threshold_rate, min_samples, cooldown_minutes, recipients
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE project_id = project_id`,
+        [
+          projectId,
+          rule.ruleKey,
+          rule.name,
+          rule.enabled ? 1 : 0,
+          rule.windowMinutes,
+          rule.thresholdCount,
+          rule.thresholdRate,
+          rule.minSamples,
+          rule.cooldownMinutes,
+          rule.recipients,
+        ],
+      );
+    }
   }
 
   private buildEventWhereClause(filters: MonitorQueryFilters) {

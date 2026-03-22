@@ -1,7 +1,18 @@
 import { SectionCard } from '@monitor/ui-kit';
 import { useEffect, useMemo, useState } from 'react';
 import { useProjectContext } from '../context/ProjectContext';
-import { fetchProjectSmtpSettings, saveProjectSmtpSettings, sendTestEmail, type SmtpSettings } from '../lib/api';
+import {
+  fetchAlertNotifications,
+  fetchAlertRules,
+  fetchAlertSnapshot,
+  fetchProjectSmtpSettings,
+  saveAlertRule,
+  saveProjectSmtpSettings,
+  sendTestEmail,
+  type AlertNotification,
+  type AlertRule,
+  type SmtpSettings,
+} from '../lib/api';
 
 const initialForm: SmtpSettings = {
   host: '',
@@ -40,6 +51,9 @@ function validateForm(form: SmtpSettings) {
 export function SettingsPage() {
   const { currentProject, currentProjectId } = useProjectContext();
   const [form, setForm] = useState<SmtpSettings>(initialForm);
+  const [alertRules, setAlertRules] = useState<AlertRule[]>([]);
+  const [alertNotifications, setAlertNotifications] = useState<AlertNotification[]>([]);
+  const [snapshot, setSnapshot] = useState<{ errorCount: number; formSubmits: number; formSuccessRate: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -57,7 +71,7 @@ export function SettingsPage() {
 
     setLoading(true);
     fetchProjectSmtpSettings(currentProjectId)
-      .then((data) => {
+      .then(async (data) => {
         if (!active) {
           return;
         }
@@ -71,6 +85,18 @@ export function SettingsPage() {
           pass: data.pass ?? '',
           from: data.from ?? '',
           to: data.to ?? '',
+        });
+        const [rules, notifications, nextSnapshot] = await Promise.all([
+          fetchAlertRules(currentProjectId),
+          fetchAlertNotifications(currentProjectId),
+          fetchAlertSnapshot(currentProjectId),
+        ]);
+        setAlertRules(rules);
+        setAlertNotifications(notifications);
+        setSnapshot({
+          errorCount: nextSnapshot.errorCount,
+          formSubmits: nextSnapshot.formSubmits,
+          formSuccessRate: nextSnapshot.formSuccessRate,
         });
       })
       .catch((nextError: Error) => {
@@ -115,6 +141,10 @@ export function SettingsPage() {
 
   function updateField<K extends keyof SmtpSettings>(key: K, value: SmtpSettings[K]) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function updateRule(ruleKey: AlertRule['ruleKey'], patch: Partial<AlertRule>) {
+    setAlertRules((current) => current.map((rule) => (rule.ruleKey === ruleKey ? { ...rule, ...patch } : rule)));
   }
 
   async function persistSettings() {
@@ -163,6 +193,22 @@ export function SettingsPage() {
       setError(nextError instanceof Error ? nextError.message : '测试邮件发送失败');
     } finally {
       setSending(false);
+    }
+  }
+
+  async function handleSaveRule(rule: AlertRule) {
+    setError('');
+    setStatus('');
+
+    try {
+      const saved = await saveAlertRule({
+        ...rule,
+        projectId: currentProjectId ?? rule.projectId,
+      });
+      setAlertRules((current) => current.map((item) => (item.ruleKey === saved.ruleKey ? saved : item)));
+      setStatus(`规则「${saved.name}」已保存。`);
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : '告警规则保存失败');
     }
   }
 
@@ -285,6 +331,93 @@ export function SettingsPage() {
 
         {status ? <p className="status-message">{status}</p> : null}
         {error ? <p className="status-message error">{error}</p> : null}
+      </SectionCard>
+
+      <SectionCard
+        title="基础告警规则"
+        subtitle="项目级默认规则支持高频错误和表单成功率异常，命中后直接调用 SMTP 发信并记录发送结果"
+        accent="linear-gradient(135deg, #17324b, #286f95)"
+      >
+        {snapshot ? (
+          <p className="status-message">
+            当前窗口快照：近 10 分钟错误数 {snapshot.errorCount}，近 30 分钟表单提交 {snapshot.formSubmits}，成功率 {(snapshot.formSuccessRate * 100).toFixed(1)}%
+          </p>
+        ) : null}
+
+        <div className="settings-note-stack">
+          {alertRules.map((rule) => (
+            <article key={rule.ruleKey} className="monitoring-mini-stat monitoring-mini-stat-neutral">
+              <div className="release-form-grid settings-form-grid" style={{ marginTop: 12 }}>
+                <label className="filter-field">
+                  <span>规则名</span>
+                  <input value={rule.name} onChange={(event) => updateRule(rule.ruleKey, { name: event.target.value })} />
+                </label>
+                <label className="filter-field settings-checkbox-field">
+                  <span>启用</span>
+                  <button
+                    type="button"
+                    className={rule.enabled ? 'settings-toggle settings-toggle-active' : 'settings-toggle'}
+                    onClick={() => updateRule(rule.ruleKey, { enabled: !rule.enabled })}
+                  >
+                    <span className="settings-toggle-knob" />
+                    <strong>{rule.enabled ? '已启用' : '已停用'}</strong>
+                  </button>
+                </label>
+                <label className="filter-field">
+                  <span>窗口(分钟)</span>
+                  <input type="number" value={rule.windowMinutes} onChange={(event) => updateRule(rule.ruleKey, { windowMinutes: Number(event.target.value) || 0 })} />
+                </label>
+                <label className="filter-field">
+                  <span>{rule.ruleKey === 'error_spike' ? '错误阈值' : '成功率阈值(0-1)'}</span>
+                  <input
+                    type="number"
+                    step={rule.ruleKey === 'error_spike' ? '1' : '0.01'}
+                    value={String(rule.ruleKey === 'error_spike' ? (rule.thresholdCount ?? 0) : (rule.thresholdRate ?? 0))}
+                    onChange={(event) => updateRule(rule.ruleKey, rule.ruleKey === 'error_spike'
+                      ? { thresholdCount: Number(event.target.value) || 0 }
+                      : { thresholdRate: Number(event.target.value) || 0 })}
+                  />
+                </label>
+                <label className="filter-field">
+                  <span>最小样本</span>
+                  <input type="number" value={rule.minSamples} onChange={(event) => updateRule(rule.ruleKey, { minSamples: Number(event.target.value) || 0 })} />
+                </label>
+                <label className="filter-field">
+                  <span>冷却(分钟)</span>
+                  <input type="number" value={rule.cooldownMinutes} onChange={(event) => updateRule(rule.ruleKey, { cooldownMinutes: Number(event.target.value) || 0 })} />
+                </label>
+                <label className="filter-field release-form-grid-wide">
+                  <span>单独收件人(可选)</span>
+                  <input value={rule.recipients} onChange={(event) => updateRule(rule.ruleKey, { recipients: event.target.value })} placeholder="留空则使用 SMTP To" />
+                </label>
+              </div>
+              <div className="release-form-actions settings-form-actions">
+                <button type="button" onClick={() => handleSaveRule(rule)}>保存规则</button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="告警发送记录"
+        subtitle="展示真实告警发送结果，包括成功/失败、目标收件人和触发值"
+        accent="linear-gradient(135deg, #2f2446, #7b4fb8)"
+      >
+        {alertNotifications.length ? (
+          <div className="settings-note-stack">
+            {alertNotifications.map((item) => (
+              <article key={item.id} className={item.status === 'sent' ? 'monitoring-mini-stat monitoring-mini-stat-mint' : 'monitoring-mini-stat monitoring-mini-stat-alert'}>
+                <span>{new Date(item.createdAt).toLocaleString('zh-CN')}</span>
+                <strong>{item.ruleName}</strong>
+                <p>状态：{item.status} ｜ 收件人：{item.sentTo || '--'} ｜ 触发值：{item.triggerValue} ｜ 阈值：{item.thresholdValue}</p>
+                <p>{item.errorMessage || item.subject}</p>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="status-message">暂无告警发送记录。</p>
+        )}
       </SectionCard>
     </div>
   );
