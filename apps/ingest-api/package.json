@@ -10,15 +10,17 @@
   },
   "dependencies": {
     "@monitor/shared": "workspace:*",
-    "mysql2": "^3.14.1",
     "@nestjs/common": "^11.0.20",
     "@nestjs/core": "^11.0.20",
     "@nestjs/platform-express": "^11.0.20",
+    "mysql2": "^3.14.1",
+    "nodemailer": "^8.0.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "source-map-js": "^1.2.1"
   },
   "devDependencies": {
+    "@types/nodemailer": "^7.0.11",
     "tsx": "^4.19.3",
     "typescript": "^5.8.3"
   }

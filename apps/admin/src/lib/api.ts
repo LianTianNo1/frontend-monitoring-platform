@@ -14,6 +14,22 @@ import type {
 
 const API_BASE_URL = 'http://localhost:3001/api';
 
+export type SmtpSettings = {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  pass: string;
+  from: string;
+  to: string;
+};
+
+export type SendTestEmailInput = {
+  to?: string;
+  subject?: string;
+  text?: string;
+};
+
 function toQueryString(filters?: MonitorQueryFilters) {
   if (!filters) {
     return '';
@@ -30,6 +46,34 @@ function toQueryString(filters?: MonitorQueryFilters) {
 async function request<T>(path: string): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`);
   if (!response.ok) {
+    throw new Error(`Request failed: ${response.status}`);
+  }
+
+  return response.json() as Promise<T>;
+}
+
+async function requestWithBody<T>(path: string, method: 'POST' | 'PATCH', body: unknown): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    try {
+      const data = (await response.json()) as { message?: string | string[] };
+      if (Array.isArray(data.message)) {
+        throw new Error(data.message.join('，'));
+      }
+      if (data.message) {
+        throw new Error(data.message);
+      }
+    } catch (error) {
+      if (error instanceof Error) {
+        throw error;
+      }
+    }
+
     throw new Error(`Request failed: ${response.status}`);
   }
 
@@ -115,6 +159,24 @@ export function uploadSourceMap(input: {
 
     return response.json();
   });
+}
+
+export function fetchSmtpSettings() {
+  return request<SmtpSettings>('/settings/smtp');
+}
+
+export function saveSmtpSettings(input: SmtpSettings) {
+  return requestWithBody<SmtpSettings>('/settings/smtp', 'PATCH', input);
+}
+
+export function sendTestEmail(input: SendTestEmailInput) {
+  return requestWithBody<{
+    success: boolean;
+    messageId: string;
+    accepted: unknown[];
+    rejected: unknown[];
+    response: string;
+  }>('/settings/smtp/test', 'POST', input);
 }
 
 export { API_BASE_URL };

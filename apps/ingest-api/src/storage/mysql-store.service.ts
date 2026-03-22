@@ -193,6 +193,29 @@ type IssueMetaRow = RowDataPacket & {
   updated_at: string;
 };
 
+type SmtpSettingsRow = RowDataPacket & {
+  id: number;
+  host: string;
+  port: number;
+  secure: number | boolean;
+  username: string;
+  password: string;
+  from_email: string;
+  to_email: string;
+  updated_at: string;
+};
+
+export type SmtpSettingsRecord = {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  pass: string;
+  from: string;
+  to: string;
+  updatedAt: string | null;
+};
+
 const dbConfig = {
   host: process.env.MONITOR_DB_HOST ?? '127.0.0.1',
   port: Number(process.env.MONITOR_DB_PORT ?? '3306'),
@@ -251,6 +274,60 @@ export class MysqlStoreService implements OnModuleInit {
         JSON.stringify(segment.events),
       ],
     );
+  }
+
+  async getSmtpSettings(): Promise<SmtpSettingsRecord> {
+    const [result] = await this.pool.execute(
+      `SELECT id, host, port, secure, username, password, from_email, to_email, updated_at
+       FROM monitor_smtp_settings
+       WHERE id = 1
+       LIMIT 1`,
+    );
+    const rows = result as SmtpSettingsRow[];
+    const row = rows[0];
+
+    if (!row) {
+      return {
+        host: '',
+        port: 587,
+        secure: false,
+        user: '',
+        pass: '',
+        from: '',
+        to: '',
+        updatedAt: null,
+      };
+    }
+
+    return {
+      host: row.host,
+      port: Number(row.port),
+      secure: Boolean(row.secure),
+      user: row.username,
+      pass: row.password,
+      from: row.from_email,
+      to: row.to_email,
+      updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+    };
+  }
+
+  async upsertSmtpSettings(input: Omit<SmtpSettingsRecord, 'updatedAt'>): Promise<SmtpSettingsRecord> {
+    await this.pool.execute(
+      `INSERT INTO monitor_smtp_settings (id, host, port, secure, username, password, from_email, to_email)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         host = VALUES(host),
+         port = VALUES(port),
+         secure = VALUES(secure),
+         username = VALUES(username),
+         password = VALUES(password),
+         from_email = VALUES(from_email),
+         to_email = VALUES(to_email),
+         updated_at = CURRENT_TIMESTAMP`,
+      [input.host, input.port, input.secure ? 1 : 0, input.user, input.pass, input.from, input.to],
+    );
+
+    return this.getSmtpSettings();
   }
 
   async getProjects(): Promise<ProjectSummary[]> {
@@ -1091,6 +1168,21 @@ export class MysqlStoreService implements OnModuleInit {
         fingerprint VARCHAR(255) PRIMARY KEY,
         status VARCHAR(32) NOT NULL DEFAULT 'open',
         assignee VARCHAR(128) NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+
+    await this.pool.execute(`
+      CREATE TABLE IF NOT EXISTS monitor_smtp_settings (
+        id TINYINT PRIMARY KEY,
+        host VARCHAR(255) NOT NULL,
+        port INT NOT NULL,
+        secure TINYINT(1) NOT NULL DEFAULT 0,
+        username VARCHAR(255) NOT NULL,
+        password VARCHAR(255) NOT NULL,
+        from_email VARCHAR(255) NOT NULL,
+        to_email VARCHAR(255) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);

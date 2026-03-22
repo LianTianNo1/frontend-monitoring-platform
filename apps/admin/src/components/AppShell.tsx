@@ -9,6 +9,7 @@ const navItems = [
   { to: '/replays', label: '回放', hint: 'Session Replay' },
   { to: '/forms', label: '表单分析', hint: 'Conversion Signals' },
   { to: '/releases', label: '版本管理', hint: 'Release Control' },
+  { to: '/settings', label: '设置', hint: 'SMTP Config' },
 ];
 
 export function AppShell() {
