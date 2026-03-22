@@ -1,30 +1,54 @@
 import { useEffect, useMemo, useState } from 'react';
 import { monitor } from '@monitor/web-sdk';
 
+const demoProjects = [
+  {
+    id: 'project_web_store',
+    name: 'web-store',
+    appId: 'demo-web-store',
+    release: '2026.03.22-store',
+    fromLabel: '商城站点',
+  },
+  {
+    id: 'project_ops_console',
+    name: 'ops-console',
+    appId: 'demo-ops-console',
+    release: '2026.03.22-ops',
+    fromLabel: '运营后台',
+  },
+] as const;
+
 export default function App() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState('等待触发监控事件');
+  const [projectId, setProjectId] = useState<(typeof demoProjects)[number]['id']>('project_web_store');
+
+  const currentProject = useMemo(
+    () => demoProjects.find((item) => item.id === projectId) ?? demoProjects[0],
+    [projectId],
+  );
 
   useEffect(() => {
     monitor.init({
       dsn: 'http://localhost:3001',
-      appId: 'demo-web',
-      projectId: 'project_web_store',
+      appId: currentProject.appId,
+      projectId: currentProject.id,
       env: 'dev',
-      release: '2026.03.21-demo',
+      release: currentProject.release,
       sourceMap: {
-        release: '2026.03.21-demo',
+        release: currentProject.release,
         dist: 'web',
       },
       sampleRate: 1,
       replaySampleRate: 1,
       user: {
-        id: 'demo-user-1',
-        email: 'demo@example.com',
+        id: `${currentProject.id}-demo-user-1`,
+        email: `${currentProject.name}@demo.example.com`,
       },
     });
-  }, []);
+    setStatus(`当前已切换到 ${currentProject.fromLabel}（${currentProject.name}）并重新初始化监控`);
+  }, [currentProject]);
 
   const fieldList = useMemo(() => ['name', 'email'], []);
 
@@ -115,6 +139,25 @@ export default function App() {
         <p className="lead">
           在这里触发错误、接口请求、表单提交和回放事件，然后去管理后台看数据是否实时出现。
         </p>
+        <div style={{ display: 'grid', gap: 8, marginTop: 18, maxWidth: 320 }}>
+          <label style={{ display: 'grid', gap: 8 }}>
+            <span style={{ fontSize: 12, textTransform: 'uppercase', opacity: 0.7 }}>当前项目</span>
+            <select
+              value={projectId}
+              onChange={(event) => setProjectId(event.target.value as (typeof demoProjects)[number]['id'])}
+              style={{ padding: '12px 14px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.06)', color: 'white' }}
+            >
+              {demoProjects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.fromLabel} / {project.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div style={{ fontSize: 13, opacity: 0.78 }}>
+            appId: {currentProject.appId} · release: {currentProject.release}
+          </div>
+        </div>
         <div className="status-chip">{status}</div>
       </section>
 
