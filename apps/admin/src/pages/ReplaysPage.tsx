@@ -44,6 +44,14 @@ type SnapshotInlineStyle = {
   sourceHref?: string;
 };
 
+type SnapshotResourceHint = {
+  href: string;
+  as?: string;
+  rel?: string;
+  crossOrigin?: string;
+  referrerPolicy?: string;
+};
+
 function isLikelyValidUrl(value: string) {
   if (!value) {
     return false;
@@ -79,6 +87,35 @@ function normalizeSnapshotStylesheets(stylesheets: SnapshotStylesheet[], baseHre
     result.push({
       ...stylesheet,
       href,
+    });
+  });
+
+  return result;
+}
+
+function normalizeSnapshotResourceHints(resourceHints: SnapshotResourceHint[], baseHref: string, snapshotHref: string) {
+  const result: SnapshotResourceHint[] = [];
+  const seen = new Set<string>();
+
+  resourceHints.forEach((hint) => {
+    const href = normalizeReplayUrl(hint.href, baseHref, snapshotHref);
+    if (!isLikelyValidUrl(href)) {
+      return;
+    }
+
+    const rel = (hint.rel || 'preload').trim().toLowerCase();
+    const as = (hint.as || '').trim().toLowerCase();
+    const dedupeKey = `${rel}::${as}::${href}`;
+    if (seen.has(dedupeKey)) {
+      return;
+    }
+
+    seen.add(dedupeKey);
+    result.push({
+      ...hint,
+      href,
+      rel,
+      as,
     });
   });
 
@@ -235,6 +272,42 @@ function appendInlineStyles(doc: Document, inlineStyles: SnapshotInlineStyle[]) 
   });
 }
 
+function appendResourceHints(doc: Document, resourceHints: SnapshotResourceHint[]) {
+  if (!resourceHints.length) {
+    return;
+  }
+
+  const { head } = ensureReplayStructure(doc);
+  const existing = new Set(
+    Array.from(head.querySelectorAll('link[rel][href]')).map((node) => `${node.getAttribute('rel') || ''}::${node.getAttribute('as') || ''}::${node.getAttribute('href') || ''}`),
+  );
+
+  resourceHints.forEach((hint, index) => {
+    const rel = hint.rel || 'preload';
+    const as = hint.as || '';
+    const dedupeKey = `${rel}::${as}::${hint.href}`;
+    if (!hint.href || existing.has(dedupeKey)) {
+      return;
+    }
+
+    const link = doc.createElement('link');
+    link.setAttribute('rel', rel);
+    link.setAttribute('href', hint.href);
+    link.setAttribute('data-replay-resource-hint', String(index));
+    if (as) {
+      link.setAttribute('as', as);
+    }
+    if (hint.crossOrigin) {
+      link.setAttribute('crossorigin', hint.crossOrigin);
+    }
+    if (hint.referrerPolicy) {
+      link.setAttribute('referrerpolicy', hint.referrerPolicy);
+    }
+    head.appendChild(link);
+    existing.add(dedupeKey);
+  });
+}
+
 function convertCanvasPlaceholders(doc: Document) {
   doc.querySelectorAll('canvas[data-replay-canvas-image]').forEach((node) => {
     if (!(node instanceof HTMLCanvasElement)) {
@@ -305,12 +378,22 @@ function createLoadingOverlayMarkup() {
   return `<div data-replay-loading-overlay="true" style="position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(248,250,252,0.92);color:#334155;font:500 14px/1.4 Inter,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;letter-spacing:.01em;">正在恢复页面样式与资源…</div>`;
 }
 
+function createReplayGuardStyleMarkup() {
+  return `<style data-replay-guard-style="true">
+    html, body { min-height: 100%; }
+    body { visibility: visible !important; opacity: 1 !important; }
+    [hidden] { display: none !important; }
+    #__next, #root, #app, [data-reactroot], [data-nextjs-scroll-focus-boundary] { min-height: inherit; }
+  </style>`;
+}
+
 function finalizeReplayDocument(
   doc: Document,
   snapshotHref: string,
   baseHref: string,
   inlineStyles: SnapshotInlineStyle[],
   stylesheets: SnapshotStylesheet[],
+  resourceHints: SnapshotResourceHint[],
   documentStyles: SnapshotDocumentStyles,
 ) {
   const { head, html, body } = ensureReplayStructure(doc);
@@ -324,6 +407,7 @@ function finalizeReplayDocument(
     baseEl.setAttribute('href', baseHref || snapshotHref);
   }
 
+  appendResourceHints(doc, resourceHints);
   appendStylesheetLinks(doc, stylesheets);
   appendInlineStyles(doc, inlineStyles);
   repairResourceAttributes(doc, baseHref, snapshotHref);
@@ -357,6 +441,7 @@ function finalizeReplayDocument(
   `;
   head.appendChild(stabilizeStyle);
 
+  body.insertAdjacentHTML('afterbegin', createReplayGuardStyleMarkup());
   body.insertAdjacentHTML('afterbegin', createLoadingOverlayMarkup());
 }
 
@@ -422,11 +507,14 @@ function scoreSnapshotCandidate(detail: ReplayDetail, snapshotIndex: number, cur
   const node = payload.node as SerializedNode | undefined;
   const inlineStyleCount = Array.isArray(payload.inlineStyles) ? payload.inlineStyles.length : 0;
   const stylesheetCount = Array.isArray(payload.stylesheets) ? payload.stylesheets.length : 0;
+  const resourceHintCount = Array.isArray(payload.resourceHints) ? payload.resourceHints.length : 0;
   const viewport = payload.viewport as { width?: number; height?: number } | undefined;
   const href = String(payload.href ?? '');
 
   const htmlText = JSON.stringify(node ?? {}).toLowerCase();
-  const hasBodyChildren = Array.isArray(node?.childNodes) && node.childNodes.length > 0;
+  const bodyNode = rootDocumentBodyNode(node);
+  const hasBodyChildren = Array.isArray(bodyNode?.childNodes) && bodyNode.childNodes.length > 0;
+  const bodyChildCount = bodyNode?.childNodes?.length ?? 0;
 
   let score = 0;
 
@@ -445,6 +533,10 @@ function scoreSnapshotCandidate(detail: ReplayDetail, snapshotIndex: number, cur
     score += Math.min(18, stylesheetCount * 2);
   }
 
+  if (resourceHintCount > 0) {
+    score += Math.min(8, resourceHintCount);
+  }
+
   if (Number(viewport?.width ?? 0) > 0 && Number(viewport?.height ?? 0) > 0) {
     score += 8;
   }
@@ -457,8 +549,16 @@ function scoreSnapshotCandidate(detail: ReplayDetail, snapshotIndex: number, cur
     score += 10;
   }
 
+  if (bodyChildCount >= 6) {
+    score += 8;
+  }
+
   if (/(main|app|root|next|nuxt|layout|header|footer|section|article|aside)/.test(htmlText)) {
     score += 10;
+  }
+
+  if (/(display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0)/.test(htmlText)) {
+    score -= 10;
   }
 
   if (/(skeleton|placeholder|loading|spinner)/.test(htmlText)) {
@@ -467,6 +567,25 @@ function scoreSnapshotCandidate(detail: ReplayDetail, snapshotIndex: number, cur
 
   score -= Math.abs(cursor - snapshotIndex) * 1.25;
   return score;
+}
+
+function rootDocumentBodyNode(node: SerializedNode | undefined): SerializedNode | null {
+  if (!node) {
+    return null;
+  }
+
+  if (node.type === 'element' && node.tagName === 'body') {
+    return node;
+  }
+
+  for (const child of node.childNodes ?? []) {
+    const found: SerializedNode | null = rootDocumentBodyNode(child);
+    if (found) {
+      return found;
+    }
+  }
+
+  return null;
 }
 
 function findBestSnapshotBeforeCursor(detail: ReplayDetail, cursor: number) {
@@ -567,6 +686,9 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number): ReplayDomResult
   const stylesheets = normalizeSnapshotStylesheets(((snapshotEvent.payload.stylesheets as SnapshotStylesheet[] | undefined) ?? []).filter(
     (item): item is SnapshotStylesheet => !!item && typeof item.href === 'string' && item.href.length > 0,
   ), baseHref, snapshotHref);
+  const resourceHints = normalizeSnapshotResourceHints(((snapshotEvent.payload.resourceHints as SnapshotResourceHint[] | undefined) ?? []).filter(
+    (item): item is SnapshotResourceHint => !!item && typeof item.href === 'string' && item.href.length > 0,
+  ), baseHref, snapshotHref);
   const documentStyles = (snapshotEvent.payload.documentStyles as SnapshotDocumentStyles | undefined) ?? {};
   if (!root) {
     return buildFallbackReplayDom(detail, cursor);
@@ -594,7 +716,7 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number): ReplayDomResult
     });
   }
 
-  finalizeReplayDocument(doc, snapshotHref, baseHref, inlineStyles, stylesheets, documentStyles);
+  finalizeReplayDocument(doc, snapshotHref, baseHref, inlineStyles, stylesheets, resourceHints, documentStyles);
 
   const replayUntil = Math.max(snapshotIndex, cursor);
   detail.events.slice(snapshotIndex + 1, replayUntil + 1).forEach((event) => {

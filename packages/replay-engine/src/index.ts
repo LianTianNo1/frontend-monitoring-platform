@@ -36,6 +36,13 @@ type ReplayEvent =
           crossOrigin?: string;
           referrerPolicy?: string;
         }>;
+        resourceHints: Array<{
+          href: string;
+          as?: string;
+          rel?: string;
+          crossOrigin?: string;
+          referrerPolicy?: string;
+        }>;
         node: SerializedNode;
       };
     }
@@ -72,6 +79,14 @@ const RESOURCE_URL_ATTRS = new Set(['src', 'href', 'poster']);
 const MAX_INLINE_STYLE_TEXT_LENGTH = 350_000;
 const FULL_SNAPSHOT_DELAYS = [300, 1200, 3000, 6000];
 const FULL_SNAPSHOT_MIN_INTERVAL = 1200;
+const HIGH_QUALITY_SNAPSHOT_DELAY = 450;
+
+type ReplayDocumentWithAdoptedStyles = Document & {
+  adoptedStyleSheets?: CSSStyleSheet[];
+  fonts?: {
+    ready?: Promise<unknown>;
+  };
+};
 
 function createNodeState(): NodeState {
   return {
@@ -243,6 +258,7 @@ function serializeNode(node: Node, state: NodeState): SerializedNode | null {
 function createFullSnapshot(state: NodeState): ReplayEvent {
   const inlineStyles = collectInlineStyles();
   const stylesheets = collectStylesheetLinks();
+  const resourceHints = collectResourceHints();
   const htmlStyle = window.getComputedStyle(document.documentElement);
   const bodyStyle = document.body ? window.getComputedStyle(document.body) : null;
   return {
@@ -265,6 +281,7 @@ function createFullSnapshot(state: NodeState): ReplayEvent {
       },
       inlineStyles,
       stylesheets,
+      resourceHints,
       node: serializeNode(document, state) as SerializedNode,
     },
   };
@@ -278,6 +295,97 @@ function getStyleSheetCssText(sheet: CSSStyleSheet) {
   } catch {
     return '';
   }
+}
+
+function collectAdoptedStyleSheetsFromRoots() {
+  const sheets = new Set<CSSStyleSheet>();
+  const roots: Array<Document | ShadowRoot> = [document];
+
+  document.querySelectorAll('*').forEach((node) => {
+    if (node.shadowRoot) {
+      roots.push(node.shadowRoot);
+    }
+  });
+
+  roots.forEach((root) => {
+    const adoptedSheets = ((root as Document | ShadowRoot) as Document & { adoptedStyleSheets?: CSSStyleSheet[] }).adoptedStyleSheets ?? [];
+    adoptedSheets.forEach((sheet) => sheets.add(sheet));
+  });
+
+  return [...sheets];
+}
+
+function collectStyleSourceHrefs() {
+  const hrefs = new Set<string>();
+
+  const appendHref = (value: string | null | undefined) => {
+    if (!value) {
+      return;
+    }
+
+    const href = toAbsoluteUrl(value);
+    if (href) {
+      hrefs.add(href);
+    }
+  };
+
+  document.querySelectorAll('style').forEach((element) => {
+    appendHref(element.getAttribute('data-href'));
+    appendHref(element.getAttribute('data-source-href'));
+    appendHref(element.getAttribute('data-style-href'));
+  });
+
+  Array.from(document.styleSheets).forEach((sheet) => {
+    appendHref(sheet.href);
+  });
+
+  collectAdoptedStyleSheetsFromRoots().forEach((sheet) => {
+    appendHref(sheet.href);
+  });
+
+  return [...hrefs];
+}
+
+function collectResourceHints() {
+  const hints = new Map<string, {
+    href: string;
+    as?: string;
+    rel?: string;
+    crossOrigin?: string;
+    referrerPolicy?: string;
+  }>();
+
+  document.querySelectorAll('link[rel][href]').forEach((node) => {
+    if (!(node instanceof HTMLLinkElement)) {
+      return;
+    }
+
+    const rel = (node.rel || '').toLowerCase();
+    if (!rel || rel.includes('stylesheet') || rel.includes('icon')) {
+      return;
+    }
+
+    if (!/(preload|prefetch|preconnect|modulepreload)/.test(rel)) {
+      return;
+    }
+
+    const href = toAbsoluteUrl(node.href || node.getAttribute('href') || '');
+    if (!href) {
+      return;
+    }
+
+    const as = node.as || undefined;
+    const key = `${rel}::${as ?? ''}::${href}`;
+    hints.set(key, {
+      href,
+      as,
+      rel,
+      crossOrigin: node.crossOrigin || undefined,
+      referrerPolicy: node.referrerPolicy || undefined,
+    });
+  });
+
+  return [...hints.values()];
 }
 
 function getStyleSheetSourceHref(sheet: CSSStyleSheet) {
@@ -327,8 +435,7 @@ function collectInlineStyles() {
     appendCssText(getStyleSheetCssText(stylesheet), getStyleSheetSourceHref(stylesheet));
   });
 
-  const adoptedSheets = (document as Document & { adoptedStyleSheets?: CSSStyleSheet[] }).adoptedStyleSheets ?? [];
-  adoptedSheets.forEach((sheet) => {
+  collectAdoptedStyleSheetsFromRoots().forEach((sheet) => {
     appendCssText(getStyleSheetCssText(sheet), document.baseURI || window.location.href);
   });
 
@@ -371,6 +478,13 @@ function collectStylesheetLinks() {
     }
   });
 
+  collectStyleSourceHrefs().forEach((href) => {
+    links.set(href, {
+      href,
+      rel: 'stylesheet',
+    });
+  });
+
   return [...links.values()];
 }
 
@@ -394,6 +508,7 @@ export function createReplayEngine(options: ReplayEngineOptions) {
   let mutationFlushTimer: number | null = null;
   let lastPointerMoveAt = 0;
   let lastFullSnapshotAt = 0;
+  let highQualitySnapshotTimer: number | null = null;
 
   function teardown() {
     observer?.disconnect();
@@ -408,6 +523,10 @@ export function createReplayEngine(options: ReplayEngineOptions) {
     if (mutationFlushTimer) {
       window.clearTimeout(mutationFlushTimer);
       mutationFlushTimer = null;
+    }
+    if (highQualitySnapshotTimer) {
+      window.clearTimeout(highQualitySnapshotTimer);
+      highQualitySnapshotTimer = null;
     }
   }
 
@@ -486,6 +605,22 @@ export function createReplayEngine(options: ReplayEngineOptions) {
     scheduledSnapshotTimers.push(timer);
   }
 
+  function scheduleHighQualitySnapshot(delay = HIGH_QUALITY_SNAPSHOT_DELAY) {
+    if (highQualitySnapshotTimer) {
+      window.clearTimeout(highQualitySnapshotTimer);
+    }
+
+    highQualitySnapshotTimer = window.setTimeout(() => {
+      highQualitySnapshotTimer = null;
+      if (Date.now() - lastFullSnapshotAt < FULL_SNAPSHOT_MIN_INTERVAL) {
+        scheduleFullSnapshot(FULL_SNAPSHOT_MIN_INTERVAL);
+        return;
+      }
+
+      pushFullSnapshot();
+    }, delay);
+  }
+
   return {
     start() {
       teardown();
@@ -499,6 +634,27 @@ export function createReplayEngine(options: ReplayEngineOptions) {
           pushFullSnapshot();
         }, delay),
       );
+
+      if (document.readyState !== 'complete') {
+        const onWindowLoad = () => {
+          scheduleHighQualitySnapshot();
+        };
+        window.addEventListener('load', onWindowLoad, { once: true });
+        cleanupFns.push(() => window.removeEventListener('load', onWindowLoad));
+      } else {
+        scheduleHighQualitySnapshot();
+      }
+
+      const fonts = (document as ReplayDocumentWithAdoptedStyles).fonts;
+      if (fonts?.ready) {
+        void fonts.ready
+          .then(() => {
+            scheduleHighQualitySnapshot();
+          })
+          .catch(() => {
+            // ignore font readiness failures
+          });
+      }
 
       Array.from(document.styleSheets).forEach((sheet, index) => {
         try {
