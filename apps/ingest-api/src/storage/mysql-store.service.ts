@@ -54,6 +54,7 @@ type CountRow = RowDataPacket & { count: number };
 type EventRow = RowDataPacket & {
   event_id: string;
   app_id: string;
+  project_id: string | null;
   type: string;
   level: string;
   timestamp: string;
@@ -165,6 +166,7 @@ function getBrowserFromRow(row: EventRow) {
 type ReplayRow = RowDataPacket & {
   segment_id: string;
   session_id: string;
+  project_id: string | null;
   started_at: string;
   ended_at: string;
   events_json: string;
@@ -178,6 +180,7 @@ type FormRow = RowDataPacket & {
 
 type ReleaseRow = RowDataPacket & {
   id: number;
+  project_id: string | null;
   version: string;
   dist: string | null;
   file_name: string;
@@ -195,6 +198,7 @@ type IssueMetaRow = RowDataPacket & {
 
 type SmtpSettingsRow = RowDataPacket & {
   id: number;
+  project_id: string | null;
   host: string;
   port: number;
   secure: number | boolean;
@@ -206,6 +210,7 @@ type SmtpSettingsRow = RowDataPacket & {
 };
 
 export type SmtpSettingsRecord = {
+  projectId: string;
   host: string;
   port: number;
   secure: boolean;
@@ -239,12 +244,13 @@ export class MysqlStoreService implements OnModuleInit {
     for (const event of envelope.events) {
       await this.pool.execute(
         `INSERT INTO monitor_events (
-          event_id, app_id, type, level, timestamp, session_id, trace_id,
+          event_id, app_id, project_id, type, level, timestamp, session_id, trace_id,
           release_name, env_name, url, user_json, tags_json, breadcrumbs_json, payload_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           event.eventId,
           event.appId,
+          event.projectId ?? envelope.projectId ?? envelope.appId,
           event.type,
           event.level,
           new Date(event.timestamp),
@@ -264,11 +270,12 @@ export class MysqlStoreService implements OnModuleInit {
 
   async appendReplay(segment: ReplaySegment) {
     await this.pool.execute(
-      `INSERT INTO monitor_replays (segment_id, session_id, started_at, ended_at, events_json)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO monitor_replays (segment_id, session_id, project_id, started_at, ended_at, events_json)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       [
         segment.segmentId,
         segment.sessionId,
+        segment.projectId ?? null,
         new Date(segment.startedAt),
         new Date(segment.endedAt),
         JSON.stringify(segment.events),
@@ -276,18 +283,20 @@ export class MysqlStoreService implements OnModuleInit {
     );
   }
 
-  async getSmtpSettings(): Promise<SmtpSettingsRecord> {
+  async getSmtpSettings(projectId: string): Promise<SmtpSettingsRecord> {
     const [result] = await this.pool.execute(
-      `SELECT id, host, port, secure, username, password, from_email, to_email, updated_at
+      `SELECT id, project_id, host, port, secure, username, password, from_email, to_email, updated_at
        FROM monitor_smtp_settings
-       WHERE id = 1
+       WHERE project_id = ?
        LIMIT 1`,
+      [projectId],
     );
     const rows = result as SmtpSettingsRow[];
     const row = rows[0];
 
     if (!row) {
       return {
+        projectId,
         host: '',
         port: 587,
         secure: false,
@@ -300,6 +309,7 @@ export class MysqlStoreService implements OnModuleInit {
     }
 
     return {
+      projectId: row.project_id ?? projectId,
       host: row.host,
       port: Number(row.port),
       secure: Boolean(row.secure),
@@ -313,21 +323,21 @@ export class MysqlStoreService implements OnModuleInit {
 
   async upsertSmtpSettings(input: Omit<SmtpSettingsRecord, 'updatedAt'>): Promise<SmtpSettingsRecord> {
     await this.pool.execute(
-      `INSERT INTO monitor_smtp_settings (id, host, port, secure, username, password, from_email, to_email)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO monitor_smtp_settings (project_id, host, port, secure, username, password, from_email, to_email)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
-         host = VALUES(host),
-         port = VALUES(port),
-         secure = VALUES(secure),
-         username = VALUES(username),
-         password = VALUES(password),
-         from_email = VALUES(from_email),
-         to_email = VALUES(to_email),
-         updated_at = CURRENT_TIMESTAMP`,
-      [input.host, input.port, input.secure ? 1 : 0, input.user, input.pass, input.from, input.to],
+          host = VALUES(host),
+          port = VALUES(port),
+          secure = VALUES(secure),
+          username = VALUES(username),
+          password = VALUES(password),
+          from_email = VALUES(from_email),
+          to_email = VALUES(to_email),
+          updated_at = CURRENT_TIMESTAMP`,
+      [input.projectId, input.host, input.port, input.secure ? 1 : 0, input.user, input.pass, input.from, input.to],
     );
 
-    return this.getSmtpSettings();
+    return this.getSmtpSettings(input.projectId);
   }
 
   async getProjects(): Promise<ProjectSummary[]> {
@@ -367,8 +377,9 @@ export class MysqlStoreService implements OnModuleInit {
         session_id
       )) AS count FROM monitor_events ${whereClause}`,
     );
+    const replayProjectCondition = filters.projectId ? `WHERE project_id = ${this.escape(filters.projectId)}` : '';
     const [replayResult] = await this.pool.query(
-      'SELECT COUNT(*) AS count FROM monitor_replays',
+      `SELECT COUNT(*) AS count FROM monitor_replays ${replayProjectCondition}`,
     );
     const [formResult] = await this.pool.query(
       `SELECT COUNT(*) AS count FROM monitor_events ${whereClause} ${whereClause ? 'AND' : 'WHERE'} type = 'form'`,
@@ -618,9 +629,10 @@ export class MysqlStoreService implements OnModuleInit {
     return this.getReplaysWithFilters({});
   }
 
-  async getReplaysWithFilters(_filters: MonitorQueryFilters): Promise<ReplaySummary[]> {
+  async getReplaysWithFilters(filters: MonitorQueryFilters): Promise<ReplaySummary[]> {
+    const whereClause = filters.projectId ? `WHERE project_id = ${this.escape(filters.projectId)}` : '';
     const [result] = await this.pool.query(
-      'SELECT * FROM monitor_replays ORDER BY started_at DESC LIMIT 100',
+      `SELECT * FROM monitor_replays ${whereClause} ORDER BY started_at DESC LIMIT 100`,
     );
     const rows = result as ReplayRow[];
 
@@ -727,15 +739,16 @@ export class MysqlStoreService implements OnModuleInit {
     return JSON.stringify(payload).slice(0, 120);
   }
 
-  async getForms(): Promise<FormSummary[]> {
+  async getForms(filters: MonitorQueryFilters = {}): Promise<FormSummary[]> {
+    const whereClause = this.buildEventWhereClause(filters);
     const [result] = await this.pool.query(
       `SELECT
         JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.formId')) AS form_id,
         JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.status')) AS status,
         JSON_EXTRACT(payload_json, '$.fields') AS fields_json
        FROM monitor_events
-       WHERE type = 'form'
-       ORDER BY timestamp DESC`,
+       ${whereClause} ${whereClause ? 'AND' : 'WHERE'} type = 'form'
+        ORDER BY timestamp DESC`,
     );
     const rows = result as FormRow[];
 
@@ -778,9 +791,10 @@ export class MysqlStoreService implements OnModuleInit {
     }));
   }
 
-  async getEvents(): Promise<EventListItem[]> {
+  async getEvents(filters: MonitorQueryFilters = {}): Promise<EventListItem[]> {
+    const whereClause = this.buildEventWhereClause(filters);
     const [result] = await this.pool.query(
-      'SELECT * FROM monitor_events ORDER BY timestamp DESC LIMIT 200',
+      `SELECT * FROM monitor_events ${whereClause} ORDER BY timestamp DESC LIMIT 200`,
     );
     const rows = result as EventRow[];
 
@@ -839,15 +853,16 @@ export class MysqlStoreService implements OnModuleInit {
   }
 
   async uploadSourceMap(input: {
+    projectId?: string;
     version: string;
     dist?: string;
     fileName: string;
     content: string;
   }) {
     await this.pool.execute(
-      `INSERT INTO monitor_releases (version, dist, file_name, content, created_at)
-       VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-      [input.version, input.dist ?? null, input.fileName, input.content],
+      `INSERT INTO monitor_releases (project_id, version, dist, file_name, content, created_at)
+       VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+      [input.projectId ?? null, input.version, input.dist ?? null, input.fileName, input.content],
     );
 
     return {
@@ -857,12 +872,14 @@ export class MysqlStoreService implements OnModuleInit {
     };
   }
 
-  async getReleases(): Promise<ReleaseSummary[]> {
+  async getReleases(filters: MonitorQueryFilters = {}): Promise<ReleaseSummary[]> {
+    const whereClause = filters.projectId ? `WHERE project_id = ${this.escape(filters.projectId)}` : '';
     const [result] = await this.pool.query(
-      `SELECT MIN(id) AS id, version, dist, COUNT(*) AS file_count, MAX(created_at) AS created_at
-       FROM monitor_releases
-       GROUP BY version, dist
-       ORDER BY MAX(created_at) DESC`,
+      `SELECT MIN(id) AS id, project_id, version, dist, COUNT(*) AS file_count, MAX(created_at) AS created_at
+        FROM monitor_releases
+        ${whereClause}
+        GROUP BY version, dist
+        ORDER BY MAX(created_at) DESC`,
     );
     const rows = result as ReleaseRow[];
 
@@ -1118,6 +1135,7 @@ export class MysqlStoreService implements OnModuleInit {
         id BIGINT PRIMARY KEY AUTO_INCREMENT,
         event_id VARCHAR(128) NOT NULL UNIQUE,
         app_id VARCHAR(128) NOT NULL,
+        project_id VARCHAR(128) NULL,
         type VARCHAR(64) NOT NULL,
         level VARCHAR(32) NOT NULL,
         timestamp DATETIME NOT NULL,
@@ -1133,35 +1151,50 @@ export class MysqlStoreService implements OnModuleInit {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_events_type (type),
         INDEX idx_events_level (level),
-        INDEX idx_events_timestamp (timestamp)
+        INDEX idx_events_timestamp (timestamp),
+        INDEX idx_events_project (project_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
+
+    await this.pool.execute('ALTER TABLE monitor_events ADD COLUMN IF NOT EXISTS project_id VARCHAR(128) NULL AFTER app_id');
+    await this.pool.execute('ALTER TABLE monitor_events ADD INDEX IF NOT EXISTS idx_events_project (project_id)');
+    await this.pool.execute('UPDATE monitor_events SET project_id = app_id WHERE project_id IS NULL');
 
     await this.pool.execute(`
       CREATE TABLE IF NOT EXISTS monitor_replays (
         id BIGINT PRIMARY KEY AUTO_INCREMENT,
         segment_id VARCHAR(128) NOT NULL UNIQUE,
         session_id VARCHAR(128) NOT NULL,
+        project_id VARCHAR(128) NULL,
         started_at DATETIME NOT NULL,
         ended_at DATETIME NOT NULL,
         events_json JSON NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        INDEX idx_replays_started_at (started_at)
+        INDEX idx_replays_started_at (started_at),
+        INDEX idx_replays_project (project_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
+
+    await this.pool.execute('ALTER TABLE monitor_replays ADD COLUMN IF NOT EXISTS project_id VARCHAR(128) NULL AFTER session_id');
+    await this.pool.execute('ALTER TABLE monitor_replays ADD INDEX IF NOT EXISTS idx_replays_project (project_id)');
 
     await this.pool.execute(`
       CREATE TABLE IF NOT EXISTS monitor_releases (
         id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        project_id VARCHAR(128) NULL,
         version VARCHAR(128) NOT NULL,
         dist VARCHAR(128) NULL,
         file_name VARCHAR(255) NOT NULL,
         content LONGTEXT NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_releases_version (version),
-        INDEX idx_releases_created_at (created_at)
+        INDEX idx_releases_created_at (created_at),
+        INDEX idx_releases_project (project_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
+
+    await this.pool.execute('ALTER TABLE monitor_releases ADD COLUMN IF NOT EXISTS project_id VARCHAR(128) NULL FIRST');
+    await this.pool.execute('ALTER TABLE monitor_releases ADD INDEX IF NOT EXISTS idx_releases_project (project_id)');
 
     await this.pool.execute(`
       CREATE TABLE IF NOT EXISTS monitor_issue_meta (
@@ -1175,6 +1208,7 @@ export class MysqlStoreService implements OnModuleInit {
     await this.pool.execute(`
       CREATE TABLE IF NOT EXISTS monitor_smtp_settings (
         id TINYINT PRIMARY KEY,
+        project_id VARCHAR(128) NULL,
         host VARCHAR(255) NOT NULL,
         port INT NOT NULL,
         secure TINYINT(1) NOT NULL DEFAULT 0,
@@ -1186,6 +1220,10 @@ export class MysqlStoreService implements OnModuleInit {
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
+
+    await this.pool.execute('ALTER TABLE monitor_smtp_settings ADD COLUMN IF NOT EXISTS project_id VARCHAR(128) NULL AFTER id');
+    await this.pool.execute('UPDATE monitor_smtp_settings SET project_id = COALESCE(project_id, "project_web_store") WHERE project_id IS NULL');
+    await this.pool.execute('ALTER TABLE monitor_smtp_settings ADD UNIQUE INDEX IF NOT EXISTS uk_smtp_project (project_id)');
   }
 
   private async seedProjects() {
@@ -1228,6 +1266,10 @@ export class MysqlStoreService implements OnModuleInit {
 
   private buildEventWhereClause(filters: MonitorQueryFilters) {
     const conditions: string[] = [];
+
+    if (filters.projectId) {
+      conditions.push(`project_id = ${this.escape(filters.projectId)}`);
+    }
 
     if (filters.env) {
       conditions.push(`env_name = ${this.escape(filters.env)}`);

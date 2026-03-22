@@ -53,11 +53,13 @@ export type MonitorEvent<TPayload = Record<string, unknown>> = {
 
 export type Envelope = {
   appId: string;
+  projectId?: string;
   sentAt: number;
   events: MonitorEvent[];
 };
 
 export type ReplaySegment = {
+  projectId?: string;
   sessionId: string;
   segmentId: string;
   startedAt: number;
@@ -201,6 +203,7 @@ export type IssueDetail = IssueSummary & {
 };
 
 export type MonitorQueryFilters = {
+  projectId?: string;
   env?: string;
   release?: string;
   dateRange?: '24h' | '7d' | '14d' | '30d';
@@ -223,6 +226,7 @@ export type PersistedStore = {
 export type InitOptions = {
   dsn: string;
   appId: string;
+  projectId?: string;
   env: string;
   release?: string;
   sampleRate?: number;

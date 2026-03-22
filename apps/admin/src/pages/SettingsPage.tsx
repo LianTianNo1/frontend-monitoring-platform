@@ -1,6 +1,7 @@
 import { SectionCard } from '@monitor/ui-kit';
 import { useEffect, useMemo, useState } from 'react';
-import { fetchSmtpSettings, saveSmtpSettings, sendTestEmail, type SmtpSettings } from '../lib/api';
+import { useProjectContext } from '../context/ProjectContext';
+import { fetchProjectSmtpSettings, saveProjectSmtpSettings, sendTestEmail, type SmtpSettings } from '../lib/api';
 
 const initialForm: SmtpSettings = {
   host: '',
@@ -37,6 +38,7 @@ function validateForm(form: SmtpSettings) {
 }
 
 export function SettingsPage() {
+  const { currentProject, currentProjectId } = useProjectContext();
   const [form, setForm] = useState<SmtpSettings>(initialForm);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -46,15 +48,22 @@ export function SettingsPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (!currentProjectId) {
+      setLoading(false);
+      return;
+    }
+
     let active = true;
 
-    fetchSmtpSettings()
+    setLoading(true);
+    fetchProjectSmtpSettings(currentProjectId)
       .then((data) => {
         if (!active) {
           return;
         }
 
         setForm({
+          projectId: currentProjectId,
           host: data.host ?? '',
           port: data.port ?? 465,
           secure: Boolean(data.secure),
@@ -80,7 +89,7 @@ export function SettingsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [currentProjectId]);
 
   const summary = useMemo(() => ({
     endpoint: form.host ? `${form.host}:${form.port || '--'}` : '--',
@@ -115,7 +124,7 @@ export function SettingsPage() {
       throw new Error(validationMessage);
     }
 
-    const saved = await saveSmtpSettings(payload);
+    const saved = await saveProjectSmtpSettings({ ...payload, projectId: currentProjectId });
     setForm(saved);
     return saved;
   }
@@ -143,6 +152,7 @@ export function SettingsPage() {
     try {
       const saved = await persistSettings();
       const result = await sendTestEmail({
+        projectId: currentProjectId,
         to: saved.to,
         subject: 'Frontend Monitoring SMTP 测试邮件',
         text: `SMTP 测试成功触发。\n\nHost: ${saved.host}\nPort: ${saved.port}\nSecure: ${saved.secure ? 'true' : 'false'}`,
@@ -161,8 +171,8 @@ export function SettingsPage() {
       <section className="dashboard-hero dashboard-hero-compact page-hero-settings">
         <div className="dashboard-hero-main">
           <p className="eyebrow">SMTP Settings</p>
-          <h3>把邮件通道配置与验证收进同一张控制台，减少告警联调过程中的来回切换。</h3>
-          <p>在保留现有 admin 监控风格的前提下，集中完成 SMTP 参数保存、收件目标配置与测试邮件验证。</p>
+          <h3>把邮件通道配置与验证收进同一张控制台，支持按项目隔离邮件通知配置。</h3>
+          <p>当前项目：{currentProject?.name ?? '未选择项目'}。切换侧栏项目后，设置页会自动切换到对应项目的 SMTP 配置。</p>
         </div>
         <div className="dashboard-hero-side">
           <div>

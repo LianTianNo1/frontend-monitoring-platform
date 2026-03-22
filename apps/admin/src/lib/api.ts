@@ -15,6 +15,7 @@ import type {
 const API_BASE_URL = 'http://localhost:3001/api';
 
 export type SmtpSettings = {
+  projectId?: string;
   host: string;
   port: number;
   secure: boolean;
@@ -25,6 +26,7 @@ export type SmtpSettings = {
 };
 
 export type SendTestEmailInput = {
+  projectId?: string;
   to?: string;
   subject?: string;
   text?: string;
@@ -36,6 +38,7 @@ function toQueryString(filters?: MonitorQueryFilters) {
   }
 
   const params = new URLSearchParams();
+  if (filters.projectId) params.set('projectId', filters.projectId);
   if (filters.env) params.set('env', filters.env);
   if (filters.release) params.set('release', filters.release);
   if (filters.dateRange) params.set('dateRange', filters.dateRange);
@@ -100,6 +103,10 @@ export function fetchReplays() {
   return request<ReplaySummary[]>('/replays');
 }
 
+export function fetchReplaysWithFilters(filters?: MonitorQueryFilters) {
+  return request<ReplaySummary[]>(`/replays${toQueryString(filters)}`);
+}
+
 export function fetchReplayDetail(id: string) {
   return request<ReplayDetail>(`/replays/${encodeURIComponent(id)}`);
 }
@@ -108,8 +115,16 @@ export function fetchForms() {
   return request<FormSummary[]>('/forms/overview');
 }
 
+export function fetchFormsWithFilters(filters?: MonitorQueryFilters) {
+  return request<FormSummary[]>(`/forms/overview${toQueryString(filters)}`);
+}
+
 export function fetchEvents() {
   return request<EventListItem[]>('/events');
+}
+
+export function fetchEventsWithFilters(filters?: MonitorQueryFilters) {
+  return request<EventListItem[]>(`/events${toQueryString(filters)}`);
 }
 
 export function fetchEventDetail(id: string) {
@@ -140,7 +155,12 @@ export function fetchReleases() {
   return request<ReleaseSummary[]>('/releases');
 }
 
+export function fetchReleasesWithFilters(filters?: MonitorQueryFilters) {
+  return request<ReleaseSummary[]>(`/releases${toQueryString(filters)}`);
+}
+
 export function uploadSourceMap(input: {
+  projectId?: string;
   version: string;
   dist?: string;
   fileName: string;
@@ -165,7 +185,15 @@ export function fetchSmtpSettings() {
   return request<SmtpSettings>('/settings/smtp');
 }
 
+export function fetchProjectSmtpSettings(projectId: string) {
+  return request<SmtpSettings>(`/settings/smtp?projectId=${encodeURIComponent(projectId)}`);
+}
+
 export function saveSmtpSettings(input: SmtpSettings) {
+  return requestWithBody<SmtpSettings>('/settings/smtp', 'PATCH', input);
+}
+
+export function saveProjectSmtpSettings(input: SmtpSettings & { projectId: string }) {
   return requestWithBody<SmtpSettings>('/settings/smtp', 'PATCH', input);
 }
 

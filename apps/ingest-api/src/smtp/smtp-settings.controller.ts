@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Inject, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Patch, Post, Query } from '@nestjs/common';
 import { SmtpSettingsService } from './smtp-settings.service';
 
 type UpdateSmtpSettingsDto = {
+  projectId?: string;
   host: string;
   port: number;
   secure: boolean;
@@ -12,6 +13,7 @@ type UpdateSmtpSettingsDto = {
 };
 
 type TestSmtpDto = {
+  projectId?: string;
   to?: string;
   subject?: string;
   text?: string;
@@ -22,8 +24,8 @@ export class SmtpSettingsController {
   constructor(@Inject(SmtpSettingsService) private readonly smtpSettingsService: SmtpSettingsService) {}
 
   @Get()
-  getSettings() {
-    return this.smtpSettingsService.getSettings();
+  getSettings(@Query('projectId') projectId?: string) {
+    return this.smtpSettingsService.getSettings(projectId);
   }
 
   @Patch()

@@ -366,6 +366,32 @@ a {
   font-size: 13px;
 }
 
+.project-switch-field {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.project-switch-field span {
+  font-size: 12px;
+  color: rgba(239, 245, 248, 0.5);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.project-switch-field select {
+  padding: 13px 16px;
+  background: var(--panel-soft);
+  border: 1px solid var(--panel-border);
+  color: #eff5f8;
+  border-radius: 18px;
+  min-height: 48px;
+}
+
+.project-switch-error {
+  color: #ffb0a7;
+}
+
 .badge {
   display: inline-flex;
   padding: 6px 10px;

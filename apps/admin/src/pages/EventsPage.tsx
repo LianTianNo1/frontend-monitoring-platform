@@ -1,10 +1,12 @@
 import { SectionCard } from '@monitor/ui-kit';
 import { useMemo, useState } from 'react';
+import { useProjectContext } from '../context/ProjectContext';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
-import { fetchEventDetail, fetchEvents } from '../lib/api';
+import { fetchEventDetail, fetchEventsWithFilters } from '../lib/api';
 
 export function EventsPage() {
-  const { data: events, loading, error } = usePollingApiQuery(fetchEvents);
+  const { currentProjectId } = useProjectContext();
+  const { data: events, loading, error } = usePollingApiQuery(() => fetchEventsWithFilters({ projectId: currentProjectId || undefined }), 3000, [currentProjectId]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const detail = usePollingApiQuery(

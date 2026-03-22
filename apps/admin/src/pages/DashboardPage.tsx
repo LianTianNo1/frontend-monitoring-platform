@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import * as echarts from 'echarts';
 import type { EChartsOption } from 'echarts';
 import { EChart } from '../components/EChart';
+import { useProjectContext } from '../context/ProjectContext';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
 import { fetchIssues, fetchOverview } from '../lib/api';
 
@@ -18,12 +19,13 @@ function formatCompactNumber(value: number) {
 }
 
 export function DashboardPage() {
+  const { currentProjectId } = useProjectContext();
   const [env, setEnv] = useState('');
   const [release, setRelease] = useState('');
   const [dateRange, setDateRange] = useState<'24h' | '7d' | '14d' | '30d'>('7d');
-  const filters = useMemo(() => ({ env: env || undefined, release: release || undefined, dateRange }), [env, release, dateRange]);
-  const { data: overview, loading, error } = usePollingApiQuery(() => fetchOverview(filters), 3000, [env, release, dateRange]);
-  const { data: issues } = usePollingApiQuery(() => fetchIssues(filters), 3000, [env, release, dateRange]);
+  const filters = useMemo(() => ({ projectId: currentProjectId || undefined, env: env || undefined, release: release || undefined, dateRange }), [currentProjectId, env, release, dateRange]);
+  const { data: overview, loading, error } = usePollingApiQuery(() => fetchOverview(filters), 3000, [currentProjectId, env, release, dateRange]);
+  const { data: issues } = usePollingApiQuery(() => fetchIssues(filters), 3000, [currentProjectId, env, release, dateRange]);
   const hasMetrics =
     !!overview &&
     (overview.errors24h > 0 ||

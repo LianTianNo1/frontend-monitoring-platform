@@ -1,10 +1,12 @@
 import { SectionCard } from '@monitor/ui-kit';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useProjectContext } from '../context/ProjectContext';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
 import { deleteIssue, fetchIssueDetail, fetchIssues, updateIssue } from '../lib/api';
 
 export function IssuesPage() {
+  const { currentProjectId } = useProjectContext();
   const navigate = useNavigate();
   const [env, setEnv] = useState('');
   const [release, setRelease] = useState('');
@@ -14,8 +16,8 @@ export function IssuesPage() {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
-  const filters = useMemo(() => ({ env: env || undefined, release: release || undefined, dateRange }), [env, release, dateRange]);
-  const { data: issues, loading, error } = usePollingApiQuery(() => fetchIssues(filters), 3000, [env, release, dateRange, pollSeed]);
+  const filters = useMemo(() => ({ projectId: currentProjectId || undefined, env: env || undefined, release: release || undefined, dateRange }), [currentProjectId, env, release, dateRange]);
+  const { data: issues, loading, error } = usePollingApiQuery(() => fetchIssues(filters), 3000, [currentProjectId, env, release, dateRange, pollSeed]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const detail = usePollingApiQuery(
     () => (selectedId ? fetchIssueDetail(selectedId) : Promise.resolve(null)),

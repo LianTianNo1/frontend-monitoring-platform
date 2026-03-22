@@ -10,6 +10,7 @@ export default function App() {
     monitor.init({
       dsn: 'http://localhost:3001',
       appId: 'demo-web',
+      projectId: 'project_web_store',
       env: 'dev',
       release: '2026.03.21-demo',
       sourceMap: {

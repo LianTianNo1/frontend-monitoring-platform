@@ -1,4 +1,5 @@
-import { Controller, Get, Inject, NotFoundException, Param } from '@nestjs/common';
+import { Controller, Get, Inject, NotFoundException, Param, Query } from '@nestjs/common';
+import type { MonitorQueryFilters } from '@monitor/shared';
 import { EventsService } from './events.service';
 
 @Controller('api/events')
@@ -6,8 +7,8 @@ export class EventsController {
   constructor(@Inject(EventsService) private readonly eventsService: EventsService) {}
 
   @Get()
-  list() {
-    return this.eventsService.list();
+  list(@Query() query: MonitorQueryFilters) {
+    return this.eventsService.list(query);
   }
 
   @Get(':id')

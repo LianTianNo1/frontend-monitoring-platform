@@ -1,10 +1,12 @@
 import { SectionCard } from '@monitor/ui-kit';
 import { useMemo } from 'react';
+import { useProjectContext } from '../context/ProjectContext';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
-import { fetchForms } from '../lib/api';
+import { fetchFormsWithFilters } from '../lib/api';
 
 export function FormsPage() {
-  const { data: forms, loading, error } = usePollingApiQuery(fetchForms);
+  const { currentProjectId } = useProjectContext();
+  const { data: forms, loading, error } = usePollingApiQuery(() => fetchFormsWithFilters({ projectId: currentProjectId || undefined }), 3000, [currentProjectId]);
   const totals = useMemo(() => {
     const rows = forms ?? [];
     const totalSubmits = rows.reduce((sum, item) => sum + item.submits, 0);

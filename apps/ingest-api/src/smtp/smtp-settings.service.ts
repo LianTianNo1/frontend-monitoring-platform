@@ -3,6 +3,7 @@ import nodemailer from 'nodemailer';
 import { MysqlStoreService, type SmtpSettingsRecord } from '../storage/mysql-store.service';
 
 type UpdateSmtpSettingsDto = {
+  projectId?: string;
   host: string;
   port: number;
   secure: boolean;
@@ -13,6 +14,7 @@ type UpdateSmtpSettingsDto = {
 };
 
 type TestSmtpDto = {
+  projectId?: string;
   to?: string;
   subject?: string;
   text?: string;
@@ -22,13 +24,14 @@ type TestSmtpDto = {
 export class SmtpSettingsService {
   constructor(@Inject(MysqlStoreService) private readonly mysqlStoreService: MysqlStoreService) {}
 
-  getSettings() {
-    return this.mysqlStoreService.getSmtpSettings();
+  getSettings(projectId?: string) {
+    return this.mysqlStoreService.getSmtpSettings(projectId?.trim() || 'project_web_store');
   }
 
   async updateSettings(input: UpdateSmtpSettingsDto) {
     this.validateSettings(input);
     return this.mysqlStoreService.upsertSmtpSettings({
+      projectId: input.projectId?.trim() || 'project_web_store',
       host: input.host.trim(),
       port: Number(input.port),
       secure: Boolean(input.secure),
@@ -40,7 +43,7 @@ export class SmtpSettingsService {
   }
 
   async sendTestMail(input: TestSmtpDto) {
-    const settings = await this.mysqlStoreService.getSmtpSettings();
+    const settings = await this.mysqlStoreService.getSmtpSettings(input.projectId?.trim() || 'project_web_store');
     this.ensureConfigured(settings);
 
     try {

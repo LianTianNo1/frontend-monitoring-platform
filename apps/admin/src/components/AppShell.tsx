@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
-import { useApiQuery } from '../hooks/useApiQuery';
-import { API_BASE_URL, fetchProjects } from '../lib/api';
+import { useProjectContext } from '../context/ProjectContext';
+import { API_BASE_URL } from '../lib/api';
 
 const navItems = [
   { to: '/dashboard', label: '概览', hint: 'Overview' },
@@ -13,8 +13,7 @@ const navItems = [
 ];
 
 export function AppShell() {
-  const { data: projects } = useApiQuery(fetchProjects);
-  const currentProject = projects?.[0];
+  const { projects, currentProject, currentProjectId, loading, error, setCurrentProjectId } = useProjectContext();
 
   return (
     <div className="shell">
@@ -65,9 +64,22 @@ export function AppShell() {
         </div>
 
         <div className="sidebar-project-card">
-          <p className="eyebrow">Default Project</p>
+          <p className="eyebrow">Current Project</p>
           <strong>{currentProject?.name ?? 'loading...'}</strong>
-          <span>主监控项目 · 统一观察入口</span>
+          <span>当前监控视角将影响概览、Issue、事件、回放、表单、发布与 SMTP。</span>
+          <label className="project-switch-field">
+            <span>切换项目</span>
+            <select
+              value={currentProjectId}
+              onChange={(event) => setCurrentProjectId(event.target.value)}
+              disabled={loading || !projects.length}
+            >
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>{project.name}</option>
+              ))}
+            </select>
+          </label>
+          {error ? <small className="project-switch-error">项目加载失败：{error}</small> : null}
         </div>
       </aside>
 

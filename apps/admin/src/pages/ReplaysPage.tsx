@@ -2,8 +2,9 @@ import { SectionCard } from '@monitor/ui-kit';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { ReplayDetail } from '@monitor/shared';
+import { useProjectContext } from '../context/ProjectContext';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
-import { fetchReplayDetail, fetchReplays } from '../lib/api';
+import { fetchReplayDetail, fetchReplaysWithFilters } from '../lib/api';
 
 type SerializedNode = {
   id: number;
@@ -391,10 +392,11 @@ function deriveViewState(events: ReplayDetail['events'], cursor: number) {
 }
 
 export function ReplaysPage() {
+  const { currentProjectId } = useProjectContext();
   const [searchParams] = useSearchParams();
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('replayId'));
   const targetTimestamp = Number(searchParams.get('at') ?? 0);
-  const { data: replays, loading, error } = usePollingApiQuery(fetchReplays);
+  const { data: replays, loading, error } = usePollingApiQuery(() => fetchReplaysWithFilters({ projectId: currentProjectId || undefined }), 3000, [currentProjectId]);
   const detail = usePollingApiQuery(
     () => (selectedId ? fetchReplayDetail(selectedId) : Promise.resolve(null)),
     3000,

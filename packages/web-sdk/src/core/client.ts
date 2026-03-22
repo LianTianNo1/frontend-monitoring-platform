@@ -54,7 +54,10 @@ export class MonitorClient {
           : segment;
 
         if (nextSegment) {
-          void this.transport.sendReplay(nextSegment);
+          void this.transport.sendReplay({
+            ...nextSegment,
+            projectId: this.options.projectId,
+          });
         }
       },
     });
@@ -162,6 +165,7 @@ export class MonitorClient {
     const event: MonitorEvent = {
       eventId: createId('event'),
       appId: this.options.appId,
+      projectId: this.options.projectId,
       type: input.type,
       level: input.level,
       timestamp: Date.now(),
@@ -219,6 +223,7 @@ export class MonitorClient {
     const events = this.queue.splice(0, this.queue.length);
     await this.transport.sendEnvelope({
       appId: this.options.appId,
+      projectId: this.options.projectId,
       sentAt: Date.now(),
       events,
     });

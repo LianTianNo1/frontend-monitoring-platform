@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { SectionCard } from '@monitor/ui-kit';
+import { useProjectContext } from '../context/ProjectContext';
 import { usePollingApiQuery } from '../hooks/useApiQuery';
-import { fetchReleases, uploadSourceMap } from '../lib/api';
+import { fetchReleasesWithFilters, uploadSourceMap } from '../lib/api';
 
 export function ReleasesPage() {
+  const { currentProjectId } = useProjectContext();
   const [pollSeed, setPollSeed] = useState(0);
-  const { data: releases, loading, error } = usePollingApiQuery(fetchReleases, 3000, [pollSeed]);
+  const { data: releases, loading, error } = usePollingApiQuery(() => fetchReleasesWithFilters({ projectId: currentProjectId || undefined }), 3000, [currentProjectId, pollSeed]);
   const [version, setVersion] = useState('2026.03.21-demo');
   const [dist, setDist] = useState('web');
   const [fileName, setFileName] = useState('app.js.map');
@@ -41,7 +43,7 @@ export function ReleasesPage() {
 
     setSubmitting(true);
     try {
-      await uploadSourceMap({ version: version.trim(), dist: dist.trim() || undefined, fileName: fileName.trim(), content });
+      await uploadSourceMap({ projectId: currentProjectId || undefined, version: version.trim(), dist: dist.trim() || undefined, fileName: fileName.trim(), content });
       setStatus(`Source Map 上传成功：${version.trim()} / ${fileName.trim()}`);
       setPollSeed((value) => value + 1);
     } catch (nextError) {
