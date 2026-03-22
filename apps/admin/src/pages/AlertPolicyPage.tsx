@@ -77,6 +77,7 @@ export function AlertPolicyPage() {
     policy.notifyOnRecovery ? '恢复通知' : null,
     policy.notifyOnIgnore ? '忽略通知' : null,
   ].filter(Boolean).length;
+  const recipientCount = recipientSummary === '尚未配置' ? 0 : recipientSummary.split(',').map((item) => item.trim()).filter(Boolean).length;
 
   async function handleSave() {
     setStatus('');
@@ -107,7 +108,7 @@ export function AlertPolicyPage() {
         <div className="dashboard-hero-side">
           <div>
             <span>Recipients</span>
-            <strong>{recipientSummary === '尚未配置' ? '--' : recipientSummary.split(',').length}</strong>
+            <strong>{recipientCount || '--'}</strong>
           </div>
           <div>
             <span>Events Enabled</span>
@@ -116,6 +117,10 @@ export function AlertPolicyPage() {
           <div>
             <span>SMTP Host</span>
             <strong>{smtp.host || '--'}</strong>
+          </div>
+          <div>
+            <span>Fallback To</span>
+            <strong>{smtp.to || '--'}</strong>
           </div>
         </div>
       </section>
@@ -140,6 +145,12 @@ export function AlertPolicyPage() {
                   placeholder="多个邮箱可用逗号分隔；留空则回退至 SMTP To"
                 />
               </label>
+
+              <article className="inline-info-card release-form-grid-wide">
+                <span>覆盖关系</span>
+                <strong>Rule recipients → Project recipients → SMTP To</strong>
+                <p>不改变现有策略逻辑，只把最终命中链路明确展示，减少配置误解。</p>
+              </article>
 
               <label className="filter-field settings-checkbox-field">
                 <span>触发时通知</span>
@@ -166,8 +177,8 @@ export function AlertPolicyPage() {
               </label>
             </div>
 
-            <div className="release-form-actions settings-form-actions">
-              <button type="button" onClick={() => void handleSave()} disabled={saving}>{saving ? '保存中...' : '保存策略'}</button>
+            <div className="release-form-actions settings-form-actions action-row-tight">
+              <button type="button" className="primary-action" onClick={() => void handleSave()} disabled={saving}>{saving ? '保存中...' : '保存策略'}</button>
             </div>
           </form>
 

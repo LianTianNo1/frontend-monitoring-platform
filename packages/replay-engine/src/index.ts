@@ -15,11 +15,19 @@ type ReplayEvent =
       timestamp: number;
       data: {
         href: string;
+        baseHref: string;
         title: string;
         scrollX: number;
         scrollY: number;
         viewport: { width: number; height: number };
         inlineStyles: string[];
+        stylesheets: Array<{
+          href: string;
+          rel: string;
+          media?: string;
+          crossOrigin?: string;
+          referrerPolicy?: string;
+        }>;
         node: SerializedNode;
       };
     }
@@ -53,6 +61,7 @@ type NodeState = {
 };
 
 const RESOURCE_URL_ATTRS = new Set(['src', 'href', 'poster']);
+const MAX_INLINE_STYLE_TEXT_LENGTH = 350_000;
 
 function createNodeState(): NodeState {
   return {
@@ -177,11 +186,13 @@ function serializeNode(node: Node, state: NodeState): SerializedNode | null {
 
 function createFullSnapshot(state: NodeState): ReplayEvent {
   const inlineStyles = collectInlineStyles();
+  const stylesheets = collectStylesheetLinks();
   return {
     type: 'full_snapshot',
     timestamp: Date.now(),
     data: {
       href: window.location.href,
+      baseHref: document.baseURI || window.location.href,
       title: document.title,
       scrollX: window.scrollX,
       scrollY: window.scrollY,
@@ -190,6 +201,7 @@ function createFullSnapshot(state: NodeState): ReplayEvent {
         height: window.innerHeight,
       },
       inlineStyles,
+      stylesheets,
       node: serializeNode(document, state) as SerializedNode,
     },
   };
@@ -207,30 +219,77 @@ function getStyleSheetCssText(sheet: CSSStyleSheet) {
 
 function collectInlineStyles() {
   const styleTexts = new Set<string>();
+  let totalLength = 0;
+
+  const appendCssText = (cssText: string) => {
+    const normalized = cssText.trim();
+    if (!normalized || styleTexts.has(normalized) || totalLength >= MAX_INLINE_STYLE_TEXT_LENGTH) {
+      return;
+    }
+
+    const remaining = MAX_INLINE_STYLE_TEXT_LENGTH - totalLength;
+    const limited = normalized.length > remaining ? normalized.slice(0, remaining) : normalized;
+    if (!limited.trim()) {
+      return;
+    }
+
+    styleTexts.add(limited);
+    totalLength += limited.length;
+  };
 
   document.querySelectorAll('style').forEach((element) => {
-    const text = element.textContent?.trim();
-    if (text) {
-      styleTexts.add(text);
-    }
+    appendCssText(element.textContent ?? '');
   });
 
   Array.from(document.styleSheets).forEach((sheet) => {
-    const cssText = getStyleSheetCssText(sheet as CSSStyleSheet).trim();
-    if (cssText) {
-      styleTexts.add(cssText);
-    }
+    appendCssText(getStyleSheetCssText(sheet as CSSStyleSheet));
   });
 
   const adoptedSheets = (document as Document & { adoptedStyleSheets?: CSSStyleSheet[] }).adoptedStyleSheets ?? [];
   adoptedSheets.forEach((sheet) => {
-    const cssText = getStyleSheetCssText(sheet).trim();
-    if (cssText) {
-      styleTexts.add(cssText);
-    }
+    appendCssText(getStyleSheetCssText(sheet));
   });
 
   return [...styleTexts];
+}
+
+function collectStylesheetLinks() {
+  const links = new Map<string, { href: string; rel: string; media?: string; crossOrigin?: string; referrerPolicy?: string }>();
+
+  const appendLink = (link: HTMLLinkElement) => {
+    const rel = link.rel || 'stylesheet';
+    if (!rel.toLowerCase().split(/\s+/).includes('stylesheet')) {
+      return;
+    }
+
+    const href = toAbsoluteUrl(link.href || link.getAttribute('href') || '');
+    if (!href) {
+      return;
+    }
+
+    links.set(href, {
+      href,
+      rel,
+      media: link.media || undefined,
+      crossOrigin: link.crossOrigin || undefined,
+      referrerPolicy: link.referrerPolicy || undefined,
+    });
+  };
+
+  document.querySelectorAll('link').forEach((node) => {
+    if (node instanceof HTMLLinkElement) {
+      appendLink(node);
+    }
+  });
+
+  Array.from(document.styleSheets).forEach((sheet) => {
+    const owner = sheet.ownerNode;
+    if (owner instanceof HTMLLinkElement) {
+      appendLink(owner);
+    }
+  });
+
+  return [...links.values()];
 }
 
 function getTargetNodeId(target: EventTarget | null, state: NodeState) {

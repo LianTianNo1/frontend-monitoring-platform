@@ -964,6 +964,33 @@ a {
   cursor: not-allowed;
 }
 
+.primary-action,
+.secondary-action,
+.player-controls button,
+.issue-actions button,
+.detail-header button {
+  transition: transform 160ms ease, border-color 160ms ease, background 160ms ease, opacity 160ms ease;
+}
+
+.primary-action {
+  border: 1px solid rgba(134, 232, 255, 0.22) !important;
+  background: linear-gradient(135deg, rgba(134, 232, 255, 0.18), rgba(103, 214, 179, 0.14)) !important;
+}
+
+.primary-action:hover:not(:disabled),
+.secondary-action:hover:not(:disabled),
+.player-controls button:hover:not(:disabled),
+.issue-actions button:hover:not(:disabled),
+.detail-header button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.secondary-action-warn {
+  border-color: rgba(255, 184, 102, 0.16) !important;
+  background: linear-gradient(180deg, rgba(255, 184, 102, 0.1), rgba(255, 255, 255, 0.02)) !important;
+  color: #ffd39c !important;
+}
+
 .release-form button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
@@ -1202,6 +1229,13 @@ a {
   color: #eff5f8;
 }
 
+.event-stream-item span,
+.event-stream-item p {
+  display: block;
+  margin-top: 6px;
+  color: rgba(239, 245, 248, 0.66);
+}
+
 .event-stream-item-active {
   border-color: rgba(126, 217, 255, 0.5);
   background: rgba(126, 217, 255, 0.08);
@@ -1338,6 +1372,12 @@ a {
   gap: 12px;
 }
 
+.issue-list-elevated {
+  max-height: 560px;
+  overflow: auto;
+  padding-right: 6px;
+}
+
 .issue-card {
   padding: 20px;
   display: flex;
@@ -1349,6 +1389,11 @@ a {
   align-items: center;
   padding: 18px 20px;
   border-radius: 24px;
+}
+
+.issue-card-active {
+  border-color: rgba(134, 232, 255, 0.22);
+  background: linear-gradient(180deg, rgba(16, 33, 45, 0.94), rgba(9, 20, 29, 0.84));
 }
 
 .issue-card-main {
@@ -1428,6 +1473,37 @@ a {
   max-height: calc(100vh - 210px);
   overflow: auto;
   padding-right: 6px;
+}
+
+.alert-scroll-region {
+  max-height: 560px;
+  overflow: auto;
+  padding-right: 6px;
+}
+
+.alert-scroll-region-soft {
+  max-height: 420px;
+}
+
+.issue-scroll-region {
+  max-height: 260px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.code-scroll-block {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.status-message-empty {
+  text-align: center;
+  color: rgba(239, 245, 248, 0.62);
 }
 
 .timeline > div {
@@ -1747,6 +1823,51 @@ a {
   top: 20px;
 }
 
+.detail-drawer {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 24px;
+  background: linear-gradient(180deg, rgba(9, 20, 29, 0.9), rgba(8, 18, 27, 0.8));
+  box-shadow: 0 18px 40px rgba(2, 8, 12, 0.16);
+}
+
+.detail-drawer-issue {
+  margin-top: 16px;
+}
+
+.detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.detail-header h3 {
+  margin: 0;
+}
+
+.detail-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.detail-header-tag,
+.alert-card-index {
+  color: rgba(239, 245, 248, 0.58);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.detail-body {
+  display: grid;
+  gap: 16px;
+}
+
 .detail-body-rich {
   display: grid;
   gap: 18px;
@@ -1784,6 +1905,18 @@ a {
 
 .detail-pill-list {
   grid-template-columns: repeat(auto-fit, minmax(88px, max-content));
+}
+
+.detail-pill-list-compact {
+  gap: 8px;
+}
+
+.detail-pill-list-token-grid {
+  grid-template-columns: repeat(auto-fit, minmax(132px, max-content));
+}
+
+.detail-stat-grid-compact strong {
+  font-size: 16px;
 }
 
 .forms-list-shell {
@@ -1883,6 +2016,10 @@ a {
   justify-content: flex-start;
 }
 
+.action-row-tight {
+  align-items: center;
+}
+
 .settings-form-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -1954,6 +2091,16 @@ a {
   align-items: start;
 }
 
+.alert-list-shell {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.alert-list-headline {
+  padding: 0 2px;
+}
+
 .alert-rule-list,
 .alert-log-list,
 .alert-lifecycle-list {
@@ -1977,6 +2124,20 @@ a {
   padding: 18px 20px;
   cursor: pointer;
   transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.alert-rule-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.alert-rule-card::after,
+.alert-log-card::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(134, 232, 255, 0.18), transparent);
 }
 
 .alert-rule-card:hover,
@@ -2141,6 +2302,11 @@ a {
   gap: 14px;
 }
 
+.alert-preview-scroll {
+  max-height: 420px;
+  overflow: auto;
+}
+
 .alert-preview-card {
   padding: 18px;
 }
@@ -2185,6 +2351,10 @@ a {
   gap: 18px;
 }
 
+.player-controls-elevated {
+  padding: 4px 0;
+}
+
 .replay-session-header {
   padding: 16px 18px;
 }
@@ -2221,6 +2391,10 @@ a {
   width: 100%;
 }
 
+.replay-range-elevated {
+  accent-color: #86e8ff;
+}
+
 .replay-list-panel {
   padding: 0;
   overflow: hidden;
@@ -2237,6 +2411,53 @@ a {
 
 .replay-list-card p {
   margin: 10px 0 0;
+}
+
+.replay-list-scroll {
+  display: grid;
+  gap: 12px;
+}
+
+.inline-info-card {
+  padding: 16px 18px;
+  border-radius: 18px;
+  border: 1px solid rgba(134, 232, 255, 0.1);
+  background: linear-gradient(180deg, rgba(17, 36, 48, 0.78), rgba(8, 18, 27, 0.6));
+}
+
+.inline-info-card span {
+  display: block;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(239, 245, 248, 0.48);
+}
+
+.inline-info-card strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 16px;
+}
+
+.inline-info-card p {
+  margin: 8px 0 0;
+  color: rgba(239, 245, 248, 0.7);
+}
+
+.issue-detail-body h4 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.issue-detail-meta-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.issue-actions-panel {
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 @media (max-width: 1080px) {
@@ -2301,7 +2522,8 @@ a {
   .alert-rule-card-stats,
   .alert-delivery-state-grid,
   .alert-lifecycle-item,
-  .alert-log-toolbar-grid {
+  .alert-log-toolbar-grid,
+  .issue-detail-meta-grid {
     grid-template-columns: 1fr;
   }
 

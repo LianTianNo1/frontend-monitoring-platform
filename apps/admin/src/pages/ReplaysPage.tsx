@@ -25,6 +25,14 @@ type ReplayDomResult = {
   usedFallback: boolean;
 };
 
+type SnapshotStylesheet = {
+  href: string;
+  rel?: string;
+  media?: string;
+  crossOrigin?: string;
+  referrerPolicy?: string;
+};
+
 function applyElementState(element: Element, attributes: Record<string, string> = {}) {
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
     const replayValue = attributes.value;
@@ -63,6 +71,41 @@ function ensureReplayStructure(doc: Document) {
   return { html, head, body };
 }
 
+function appendStylesheetLinks(doc: Document, stylesheets: SnapshotStylesheet[]) {
+  if (!stylesheets.length) {
+    return;
+  }
+
+  const { head } = ensureReplayStructure(doc);
+  const existingHrefs = new Set(
+    Array.from(head.querySelectorAll('link[rel~="stylesheet"]'))
+      .map((link) => link.getAttribute('href') || '')
+      .filter(Boolean),
+  );
+
+  stylesheets.forEach((stylesheet, index) => {
+    if (!stylesheet.href || existingHrefs.has(stylesheet.href)) {
+      return;
+    }
+
+    const link = doc.createElement('link');
+    link.setAttribute('rel', stylesheet.rel || 'stylesheet');
+    link.setAttribute('href', stylesheet.href);
+    link.setAttribute('data-replay-stylesheet', String(index));
+    if (stylesheet.media) {
+      link.setAttribute('media', stylesheet.media);
+    }
+    if (stylesheet.crossOrigin) {
+      link.setAttribute('crossorigin', stylesheet.crossOrigin);
+    }
+    if (stylesheet.referrerPolicy) {
+      link.setAttribute('referrerpolicy', stylesheet.referrerPolicy);
+    }
+    head.appendChild(link);
+    existingHrefs.add(stylesheet.href);
+  });
+}
+
 function appendInlineStyles(doc: Document, cssTexts: string[]) {
   if (!cssTexts.length) {
     return;
@@ -85,18 +128,25 @@ function appendInlineStyles(doc: Document, cssTexts: string[]) {
   });
 }
 
-function finalizeReplayDocument(doc: Document, snapshotHref: string, inlineStyles: string[]) {
+function finalizeReplayDocument(
+  doc: Document,
+  snapshotHref: string,
+  baseHref: string,
+  inlineStyles: string[],
+  stylesheets: SnapshotStylesheet[],
+) {
   const { head } = ensureReplayStructure(doc);
 
-  if (snapshotHref) {
+  if (baseHref || snapshotHref) {
     let baseEl = head.querySelector('base');
     if (!baseEl) {
       baseEl = doc.createElement('base');
       head.prepend(baseEl);
     }
-    baseEl.setAttribute('href', snapshotHref);
+    baseEl.setAttribute('href', baseHref || snapshotHref);
   }
 
+  appendStylesheetLinks(doc, stylesheets);
   appendInlineStyles(doc, inlineStyles);
 
   const stabilizeStyle = doc.createElement('style');
@@ -104,7 +154,7 @@ function finalizeReplayDocument(doc: Document, snapshotHref: string, inlineStyle
     * { animation: none !important; transition: none !important; caret-color: transparent !important; }
     html, body { overflow: hidden !important; }
     html { color-scheme: light; }
-    body { margin: 0; min-height: 100vh; }
+    body { margin: 0; min-height: 100vh; background: transparent; }
     iframe { pointer-events: none !important; }
   `;
   head.appendChild(stabilizeStyle);
@@ -208,7 +258,11 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number): ReplayDomResult
 
   const root = snapshotEvent.payload.node as SerializedNode | undefined;
   const snapshotHref = String(snapshotEvent.payload.href ?? '');
+  const baseHref = String(snapshotEvent.payload.baseHref ?? snapshotHref);
   const inlineStyles = ((snapshotEvent.payload.inlineStyles as string[] | undefined) ?? []).filter((item) => typeof item === 'string');
+  const stylesheets = ((snapshotEvent.payload.stylesheets as SnapshotStylesheet[] | undefined) ?? []).filter(
+    (item): item is SnapshotStylesheet => !!item && typeof item.href === 'string' && item.href.length > 0,
+  );
   if (!root) {
     return buildFallbackReplayDom(detail, cursor);
   }
@@ -235,7 +289,7 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number): ReplayDomResult
     });
   }
 
-  finalizeReplayDocument(doc, snapshotHref, inlineStyles);
+  finalizeReplayDocument(doc, snapshotHref, baseHref, inlineStyles, stylesheets);
 
   const replayUntil = Math.max(snapshotIndex, cursor);
   detail.events.slice(snapshotIndex + 1, replayUntil + 1).forEach((event) => {
@@ -447,6 +501,7 @@ export function ReplaysPage() {
       networkCount,
       errorCount,
       interactionCount,
+      breadcrumbCount: replayEvents.filter((event) => ['route', 'mouse_interaction', 'mouse_move', 'input', 'scroll', 'viewport_resize'].includes(event.type)).length,
     };
   }, [replayEvents, replays]);
   const replayDom = useMemo(() => {
@@ -602,6 +657,10 @@ export function ReplaysPage() {
             <span>Error Anchors</span>
             <strong>{replaySummary.errorCount}</strong>
           </div>
+          <div>
+            <span>Breadcrumbs</span>
+            <strong>{replaySummary.breadcrumbCount}</strong>
+          </div>
         </div>
       </section>
 
@@ -730,13 +789,13 @@ export function ReplaysPage() {
                 <div className="player-event-title">{currentEvent?.label ?? '请选择回放'}</div>
                 <pre>{currentEvent ? JSON.stringify(currentEvent.payload, null, 2) : '暂无事件 payload'}</pre>
               </div>
-              <div className="player-controls">
-                <button onClick={() => setIsPlaying((value) => !value)} type="button">
-                  {isPlaying ? '暂停' : '自动播放'}
-                </button>
-                <button onClick={() => setCursor((value) => Math.max(0, value - 1))} type="button">上一步</button>
-                <button onClick={() => setCursor((value) => Math.min((detail.data?.events.length ?? 1) - 1, value + 1))} type="button">下一步</button>
-                <select onChange={(event) => setSpeed(Number(event.target.value))} value={speed}>
+               <div className="player-controls player-controls-elevated">
+                 <button className="primary-action" onClick={() => setIsPlaying((value) => !value)} type="button">
+                   {isPlaying ? '暂停' : '自动播放'}
+                 </button>
+                 <button className="secondary-action" onClick={() => setCursor((value) => Math.max(0, value - 1))} type="button">上一步</button>
+                 <button className="secondary-action" onClick={() => setCursor((value) => Math.min((detail.data?.events.length ?? 1) - 1, value + 1))} type="button">下一步</button>
+                 <select onChange={(event) => setSpeed(Number(event.target.value))} value={speed}>
                   <option value={0.5}>0.5x</option>
                   <option value={1}>1x</option>
                   <option value={1.5}>1.5x</option>
@@ -749,9 +808,9 @@ export function ReplaysPage() {
                   <option value={3}>3x 时间轴</option>
                 </select>
               </div>
-              <input
-                className="replay-range"
-                max={Math.max(0, (detail.data.events.length ?? 1) - 1)}
+               <input
+                 className="replay-range replay-range-elevated"
+                 max={Math.max(0, (detail.data.events.length ?? 1) - 1)}
                 min={0}
                 onChange={(event) => setCursor(Number(event.target.value))}
                 type="range"
@@ -777,6 +836,7 @@ export function ReplaysPage() {
           </div>
           {error ? <p className="status-message error">加载失败: {error}</p> : null}
           {loading && !replays ? <p className="status-message">Replay 数据加载中...</p> : null}
+          <div className="replay-list-scroll alert-scroll-region">
           {(replays ?? []).map((replay) => (
             <div className={selectedId === replay.id ? 'clickable-card replay-list-card replay-list-card-active' : 'clickable-card replay-list-card'} key={replay.id} onClick={() => setSelectedId(replay.id)}>
               <div className="replay-list-card-top">
@@ -789,7 +849,8 @@ export function ReplaysPage() {
               <p>{replay.highlight}</p>
             </div>
           ))}
-          {!loading && !error && !replays?.length ? <p className="status-message">暂无 Replay 数据。</p> : null}
+          {!loading && !error && !replays?.length ? <p className="status-message status-message-empty">暂无 Replay 数据。</p> : null}
+          </div>
           {viewState ? (
             <div className="debug-panels">
               <div className="debug-panel">
@@ -851,7 +912,7 @@ export function ReplaysPage() {
             </div>
           ) : null}
           {detail.data?.events?.length ? (
-            <div className="event-stream-list">
+            <div className="event-stream-list alert-scroll-region alert-scroll-region-soft">
               {detail.data.events.map((event, index) => (
                 <button
                   className={index === cursor ? 'event-stream-item event-stream-item-active' : 'event-stream-item'}

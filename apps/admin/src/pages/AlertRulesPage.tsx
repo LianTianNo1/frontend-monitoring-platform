@@ -144,6 +144,7 @@ export function AlertRulesPage() {
     const threshold = item.thresholdRate ?? item.thresholdCount ?? 0;
     return item.enabled && currentValue >= threshold;
   }).length;
+  const lifecycleActiveCount = notifications.filter((item) => item.lifecycleStatus === 'active').length;
 
   function updateRule(ruleKey: AlertRuleKey, patch: Partial<AlertRule>) {
     setRules((current) => current.map((rule) => (rule.ruleKey === ruleKey ? { ...rule, ...patch } : rule)));
@@ -219,6 +220,10 @@ export function AlertRulesPage() {
             <span>Recent Activity</span>
             <strong>{notifications.length}</strong>
           </div>
+          <div>
+            <span>Lifecycle Active</span>
+            <strong>{lifecycleActiveCount}</strong>
+          </div>
         </div>
       </section>
 
@@ -234,7 +239,12 @@ export function AlertRulesPage() {
         {loading ? <p className="status-message">告警规则加载中...</p> : null}
 
         <div className="alert-rules-layout">
-          <div className="alert-rule-list">
+          <div className="alert-list-shell">
+            <div className="monitoring-table-headline alert-list-headline">
+              <strong>规则目录</strong>
+              <span>{rules.length} rules</span>
+            </div>
+            <div className="alert-rule-list alert-scroll-region">
             {rules.map((rule) => {
               const currentValue = getSnapshotValue(rule.ruleKey, snapshot);
               const tone = ruleSignalTone[rule.ruleKey];
@@ -246,7 +256,10 @@ export function AlertRulesPage() {
                   onClick={() => setSelectedRuleKey(rule.ruleKey)}
                 >
                   <div className="alert-rule-card-top">
-                    <span className={`table-chip ${rule.enabled ? '' : 'table-chip-muted'}`}>{rule.enabled ? 'Enabled' : 'Disabled'}</span>
+                    <div className="detail-pill-list detail-pill-list-compact">
+                      <span className={`table-chip ${rule.enabled ? '' : 'table-chip-muted'}`}>{rule.enabled ? 'Enabled' : 'Disabled'}</span>
+                      <span className="table-chip table-chip-muted">{rule.ruleKey}</span>
+                    </div>
                     <span className={`alert-rule-indicator alert-rule-indicator-${tone}`} />
                   </div>
                   <h4>{rule.name}</h4>
@@ -272,6 +285,8 @@ export function AlertRulesPage() {
                 </article>
               );
             })}
+            {!loading && !rules.length ? <p className="status-message status-message-empty">当前项目还没有可编辑的告警规则。</p> : null}
+            </div>
           </div>
 
           <aside className="detail-drawer detail-drawer-sticky alert-detail-panel">
@@ -280,6 +295,7 @@ export function AlertRulesPage() {
                 <p className="eyebrow">Rule Detail</p>
                 <h3>{selectedRule?.name ?? '规则详情'}</h3>
               </div>
+              {selectedRule ? <span className="detail-header-tag">{selectedRule.ruleKey}</span> : null}
             </div>
 
             {!selectedRule ? <p className="status-message">请选择一条规则开始编辑。</p> : null}
@@ -354,14 +370,14 @@ export function AlertRulesPage() {
                       <input value={selectedRule.recipients} onChange={(event) => updateRule(selectedRule.ruleKey, { recipients: event.target.value })} placeholder="留空则回退至项目级通知策略" />
                     </label>
                   </div>
-                  <div className="release-form-actions settings-form-actions">
-                    <button type="button" onClick={() => void handleSaveRule(selectedRule)} disabled={savingRuleKey === selectedRule.ruleKey}>
+                  <div className="release-form-actions settings-form-actions action-row-tight">
+                    <button type="button" className="primary-action" onClick={() => void handleSaveRule(selectedRule)} disabled={savingRuleKey === selectedRule.ruleKey}>
                       {savingRuleKey === selectedRule.ruleKey ? '保存中...' : '保存规则'}
                     </button>
-                    <button type="button" className="secondary-action" onClick={() => openLifecycleModal(selectedRule, 'recover')}>
+                    <button type="button" className="secondary-action" onClick={() => openLifecycleModal(selectedRule, 'recover')} disabled={submittingLifecycle}>
                       标记恢复
                     </button>
-                    <button type="button" className="secondary-action" onClick={() => openLifecycleModal(selectedRule, 'ignore')}>
+                    <button type="button" className="secondary-action secondary-action-warn" onClick={() => openLifecycleModal(selectedRule, 'ignore')} disabled={submittingLifecycle}>
                       标记忽略
                     </button>
                   </div>
@@ -372,7 +388,7 @@ export function AlertRulesPage() {
                     <strong>生命周期记录</strong>
                     <span>最近 6 条与当前规则相关的发送 / 人工动作</span>
                   </div>
-                  <div className="alert-lifecycle-list">
+                  <div className="alert-lifecycle-list alert-scroll-region alert-scroll-region-soft">
                     {lifecycleRows.length ? lifecycleRows.map((item) => (
                       <article key={item.id} className="alert-lifecycle-item">
                         <div>
@@ -388,7 +404,7 @@ export function AlertRulesPage() {
                           <span>{item.actionNote || item.subject}</span>
                         </div>
                       </article>
-                    )) : <p className="status-message">当前规则还没有生命周期记录。</p>}
+                    )) : <p className="status-message status-message-empty">当前规则还没有生命周期记录。</p>}
                   </div>
                 </div>
               </div>

@@ -74,6 +74,7 @@ export function IssuesPage() {
   const resolvedCount = issueList.filter((issue) => issue.status === 'resolved').length;
   const regressionCount = issueList.filter((issue) => issue.isRegression).length;
   const selectedDetail = detail.data;
+  const selectedIssue = issueList.find((issue) => issue.id === selectedId) ?? null;
 
   useEffect(() => {
     setAssignee(selectedDetail?.assignee ?? '');
@@ -144,9 +145,9 @@ export function IssuesPage() {
       {actionMessage ? <p className="status-message">{actionMessage}</p> : null}
       {actionError ? <p className="status-message error">{actionError}</p> : null}
 
-      <div className="issue-list">
+      <div className="issue-list issue-list-elevated">
         {issueList.map((issue) => (
-          <article className="issue-card clickable-card issue-card-dense" key={issue.id} onClick={() => setSelectedId(issue.id)}>
+          <article className={selectedId === issue.id ? 'issue-card clickable-card issue-card-dense issue-card-active' : 'issue-card clickable-card issue-card-dense'} key={issue.id} onClick={() => setSelectedId(issue.id)}>
             <div className="issue-card-main">
               <div className="issue-card-topline">
                 <span className={`issue-level-pill issue-level-${issue.level.toLowerCase()}`}>{issue.level}</span>
@@ -169,37 +170,70 @@ export function IssuesPage() {
             </div>
           </article>
         ))}
-        {!loading && !error && !issues?.length ? <p className="status-message">暂无错误聚合数据。</p> : null}
+        {!loading && !error && !issues?.length ? <p className="status-message status-message-empty">暂无错误聚合数据。</p> : null}
       </div>
 
       {selectedId ? (
-        <div className="detail-drawer">
+        <div className="detail-drawer detail-drawer-issue">
           <div className="detail-header">
-            <h3>Issue 详情</h3>
-            <button onClick={() => setSelectedId(null)}>关闭</button>
+            <div>
+              <p className="eyebrow">Issue Detail</p>
+              <h3>Issue 详情</h3>
+            </div>
+            <div className="detail-header-actions">
+              {selectedIssue ? <span className={`issue-status-pill issue-status-${selectedIssue.status}`}>{selectedIssue.status}</span> : null}
+              <button onClick={() => setSelectedId(null)}>关闭</button>
+            </div>
           </div>
           {detail.error ? <p className="status-message error">详情加载失败: {detail.error}</p> : null}
           {detail.loading ? <p className="status-message">Issue 详情加载中...</p> : null}
           {selectedDetail ? (
-            <div className="detail-body">
-              <p><strong>标题:</strong> {selectedDetail.title}</p>
-              <p><strong>发生时间:</strong> {selectedDetail.latestOccurredAt}</p>
-              <p><strong>页面:</strong> {selectedDetail.page}</p>
-              <p><strong>状态:</strong> {selectedDetail.status}</p>
-              <p><strong>指派:</strong> {selectedDetail.assignee ?? '未指派'}</p>
-              <p><strong>回归:</strong> {selectedDetail.isRegression ? '是' : '否'}</p>
-              <p><strong>相似事件:</strong> {selectedDetail.similarCount}</p>
-              <div className="issue-actions">
+            <div className="detail-body detail-body-rich issue-detail-body">
+              <div className="detail-stat-grid">
+                <article>
+                  <span>最近发生</span>
+                  <strong>{selectedDetail.latestOccurredAt}</strong>
+                </article>
+                <article>
+                  <span>状态</span>
+                  <strong>{selectedDetail.status}</strong>
+                </article>
+                <article>
+                  <span>指派</span>
+                  <strong>{selectedDetail.assignee ?? '未指派'}</strong>
+                </article>
+                <article>
+                  <span>相似事件</span>
+                  <strong>{selectedDetail.similarCount}</strong>
+                </article>
+              </div>
+
+              <div className="detail-meta-list issue-detail-meta-grid">
+                <div>
+                  <span>标题</span>
+                  <strong>{selectedDetail.title}</strong>
+                </div>
+                <div>
+                  <span>页面</span>
+                  <strong>{selectedDetail.page}</strong>
+                </div>
+                <div>
+                  <span>回归</span>
+                  <strong>{selectedDetail.isRegression ? '是' : '否'}</strong>
+                </div>
+              </div>
+
+              <div className="issue-actions issue-actions-panel">
                 <input
                   className="issue-assignee-input"
                   onChange={(event) => setAssignee(event.target.value)}
                   placeholder={selectedDetail.assignee ?? '输入指派人，例如 alice'}
                   value={assignee}
                 />
-                <button disabled={actionLoading} onClick={() => void updateCurrentIssue({ assignee: assignee.trim() || null })}>保存指派</button>
+                <button className="primary-action" disabled={actionLoading} onClick={() => void updateCurrentIssue({ assignee: assignee.trim() || null })}>保存指派</button>
                 <button disabled={actionLoading} onClick={() => void updateCurrentIssue({ status: 'resolved' })}>标记已解决</button>
-                <button disabled={actionLoading} onClick={() => void updateCurrentIssue({ status: 'open' })}>重新打开</button>
-                <button disabled={actionLoading} onClick={() => void updateCurrentIssue({ status: 'ignored' })}>忽略</button>
+                <button className="secondary-action" disabled={actionLoading} onClick={() => void updateCurrentIssue({ status: 'open' })}>重新打开</button>
+                <button className="secondary-action secondary-action-warn" disabled={actionLoading} onClick={() => void updateCurrentIssue({ status: 'ignored' })}>忽略</button>
                 <button className="issue-action-danger" disabled={actionLoading} onClick={() => void removeCurrentIssue()}>删除 issue</button>
                 <button onClick={() => {
                   if (selectedDetail?.replay) {
@@ -209,7 +243,12 @@ export function IssuesPage() {
                   打开关联回放
                 </button>
               </div>
-              <p><strong>回放:</strong> {selectedDetail.replay ? `${selectedDetail.replay.id} / ${selectedDetail.replay.duration}` : '暂无关联回放'}</p>
+              <div className="detail-subsection">
+                <div className="detail-subsection-header">
+                  <strong>关联回放</strong>
+                  <span>{selectedDetail.replay ? `${selectedDetail.replay.id} / ${selectedDetail.replay.duration}` : '暂无关联回放'}</span>
+                </div>
+              </div>
               <h4>错误样本</h4>
               <table className="data-table compact-table">
                 <thead>
@@ -230,7 +269,7 @@ export function IssuesPage() {
                 </tbody>
               </table>
               <h4>关联事件</h4>
-              <div className="issue-timeline">
+              <div className="issue-timeline issue-scroll-region">
                 {selectedDetail.relatedEvents.map((event) => (
                   <button
                     className="issue-timeline-item"
@@ -247,7 +286,7 @@ export function IssuesPage() {
                 ))}
               </div>
               <h4>回放时间锚点</h4>
-              <div className="timeline-anchor-list">
+              <div className="timeline-anchor-list issue-scroll-region">
                 {selectedDetail.replayAnchors.map((anchor, index) => (
                   <button
                     className="timeline-anchor clickable-card"
@@ -262,11 +301,11 @@ export function IssuesPage() {
                 ))}
               </div>
               <h4>反解堆栈</h4>
-              <pre>{JSON.stringify(selectedDetail.mappedFrames, null, 2)}</pre>
+              <pre className="code-scroll-block">{JSON.stringify(selectedDetail.mappedFrames, null, 2)}</pre>
               <h4>源码片段</h4>
-              <pre>{selectedDetail.sourceSnippet.map((line) => `${line.highlight ? '>' : ' '} ${line.lineNumber} ${line.content}`).join('\n') || '暂无源码片段'}</pre>
+              <pre className="code-scroll-block">{selectedDetail.sourceSnippet.map((line) => `${line.highlight ? '>' : ' '} ${line.lineNumber} ${line.content}`).join('\n') || '暂无源码片段'}</pre>
               <h4>原始堆栈</h4>
-              <pre>{selectedDetail.stack ?? '无堆栈'}</pre>
+              <pre className="code-scroll-block">{selectedDetail.stack ?? '无堆栈'}</pre>
             </div>
           ) : null}
         </div>

@@ -24,6 +24,8 @@ const templateExampleValues = {
   sampleCount: '162',
 };
 
+const templateTokens = Object.keys(templateExampleValues);
+
 function renderTemplate(template: string) {
   return template.replace(/{{\s*(\w+)\s*}}/g, (_, token: keyof typeof templateExampleValues) => templateExampleValues[token] ?? `{{${token}}}`);
 }
@@ -65,6 +67,7 @@ export function AlertTemplatesPage() {
 
   const previewSubject = useMemo(() => renderTemplate(policy.templateSubject || '【{{projectId}}】{{ruleName}} / {{notificationType}}'), [policy.templateSubject]);
   const previewBody = useMemo(() => renderTemplate(policy.templateBody || '项目：{{projectId}}\n规则：{{ruleName}}\n状态：{{notificationType}} / {{lifecycleStatus}}\n触发值：{{triggerValue}}\n阈值：{{thresholdValue}}\n样本量：{{sampleCount}}'), [policy.templateBody]);
+  const templateLineCount = (policy.templateBody || '').split('\n').filter(Boolean).length;
 
   async function handleSave() {
     setStatus('');
@@ -105,6 +108,10 @@ export function AlertTemplatesPage() {
             <span>Main Rule Token</span>
             <strong>{'{{ruleName}}'}</strong>
           </div>
+          <div>
+            <span>Body Lines</span>
+            <strong>{templateLineCount}</strong>
+          </div>
         </div>
       </section>
 
@@ -124,11 +131,22 @@ export function AlertTemplatesPage() {
                 <strong>可用变量</strong>
                 <span>支持直接写入模板字符串</span>
               </div>
-              <div className="detail-pill-list">
-                {Object.keys(templateExampleValues).map((token) => (
+              <div className="detail-pill-list detail-pill-list-token-grid">
+                {templateTokens.map((token) => (
                   <span key={token} className="table-chip table-chip-muted">{`{{${token}}}`}</span>
                 ))}
               </div>
+            </div>
+
+            <div className="detail-stat-grid detail-stat-grid-compact">
+              <article>
+                <span>默认主题</span>
+                <strong>{policy.templateSubject ? '已自定义' : '使用回退模板'}</strong>
+              </article>
+              <article>
+                <span>默认正文</span>
+                <strong>{policy.templateBody ? '已自定义' : '使用回退模板'}</strong>
+              </article>
             </div>
 
             <div className="release-form-grid settings-form-grid">
@@ -151,8 +169,8 @@ export function AlertTemplatesPage() {
               </label>
             </div>
 
-            <div className="release-form-actions settings-form-actions">
-              <button type="button" onClick={() => void handleSave()} disabled={saving}>{saving ? '保存中...' : '保存模板'}</button>
+            <div className="release-form-actions settings-form-actions action-row-tight">
+              <button type="button" className="primary-action" onClick={() => void handleSave()} disabled={saving}>{saving ? '保存中...' : '保存模板'}</button>
             </div>
           </form>
 
@@ -178,7 +196,7 @@ export function AlertTemplatesPage() {
                 <strong>正文预览</strong>
                 <span>示例数据渲染</span>
               </div>
-              <pre className="alert-message-block alert-message-code">{previewBody}</pre>
+              <pre className="alert-message-block alert-message-code alert-preview-scroll">{previewBody}</pre>
             </div>
           </aside>
         </div>

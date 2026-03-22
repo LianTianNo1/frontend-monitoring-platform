@@ -64,6 +64,7 @@ export function AlertNotificationsPage() {
   const sentCount = notifications.filter((item) => item.status === 'sent').length;
   const failedCount = notifications.filter((item) => item.status === 'failed').length;
   const recoveredCount = notifications.filter((item) => item.lifecycleStatus === 'recovered').length;
+  const activeCount = notifications.filter((item) => item.lifecycleStatus === 'active').length;
 
   return (
     <div className="page-grid">
@@ -85,6 +86,10 @@ export function AlertNotificationsPage() {
           <div>
             <span>Recovered</span>
             <strong>{recoveredCount}</strong>
+          </div>
+          <div>
+            <span>Active</span>
+            <strong>{activeCount}</strong>
           </div>
         </div>
       </section>
@@ -131,7 +136,12 @@ export function AlertNotificationsPage() {
         {loading ? <p className="status-message">通知记录加载中...</p> : null}
 
         <div className="monitoring-split-layout">
-          <div className="alert-log-list">
+          <div className="alert-list-shell">
+            <div className="monitoring-table-headline alert-list-headline">
+              <strong>通知流</strong>
+              <span>{filteredNotifications.length} records</span>
+            </div>
+            <div className="alert-log-list alert-scroll-region">
             {filteredNotifications.map((item) => (
               <article
                 key={item.id}
@@ -144,7 +154,7 @@ export function AlertNotificationsPage() {
                     <span className="table-chip table-chip-muted">{item.lifecycleStatus}</span>
                     <span className="table-chip table-chip-muted">{item.notificationType}</span>
                   </div>
-                  <strong>#{item.id}</strong>
+                  <strong className="alert-card-index">#{item.id}</strong>
                 </div>
                 <h4>{item.ruleName}</h4>
                 <p>{item.subject}</p>
@@ -154,7 +164,8 @@ export function AlertNotificationsPage() {
                 </div>
               </article>
             ))}
-            {!loading && !filteredNotifications.length ? <p className="status-message">没有符合当前筛选条件的通知记录。</p> : null}
+            {!loading && !filteredNotifications.length ? <p className="status-message status-message-empty">没有符合当前筛选条件的通知记录。</p> : null}
+            </div>
           </div>
 
           <aside className="detail-drawer detail-drawer-sticky event-detail-panel">
@@ -163,9 +174,10 @@ export function AlertNotificationsPage() {
                 <p className="eyebrow">Message Detail</p>
                 <h3>通知详情</h3>
               </div>
+              {selectedNotification ? <span className="detail-header-tag">{selectedNotification.status}</span> : null}
             </div>
 
-            {!selectedNotification ? <p className="status-message">从左侧选择一条通知记录以查看邮件内容与发送上下文。</p> : null}
+            {!selectedNotification ? <p className="status-message status-message-empty">从左侧选择一条通知记录以查看邮件内容与发送上下文。</p> : null}
 
             {selectedNotification ? (
               <div className="detail-body detail-body-rich">
