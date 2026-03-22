@@ -2,10 +2,12 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { SmtpSettingsService } from '../smtp/smtp-settings.service';
 import {
   type AlertEvaluationSnapshot,
+  type AlertNotificationDetailRecord,
   type AlertNotificationRecord,
   type AlertPolicyRecord,
   type AlertRuleKey,
   type AlertRuleRecord,
+  type AlertTemplateRecord,
   MysqlStoreService,
 } from '../storage/mysql-store.service';
 
@@ -32,10 +34,16 @@ type UpdateAlertPolicyDto = {
   templateBody?: string;
 };
 
+type UpdateAlertTemplateDto = {
+  projectId?: string;
+  subject: string;
+  body: string;
+};
+
 type UpdateAlertLifecycleDto = {
   projectId?: string;
   ruleKey: AlertRuleKey;
-  action: 'recover' | 'ignore';
+  action: 'recover' | 'ignore' | 'activate';
   note?: string;
   actedBy?: string;
 };
@@ -64,12 +72,27 @@ export class AlertsService {
     return this.mysqlStoreService.listAlertNotifications(projectId?.trim() || 'project_web_store');
   }
 
+  getNotificationDetail(projectId: string | undefined, notificationId: string): Promise<AlertNotificationDetailRecord | null> {
+    const normalizedProjectId = projectId?.trim() || 'project_web_store';
+    const normalizedNotificationId = Number(notificationId);
+    if (!Number.isInteger(normalizedNotificationId) || normalizedNotificationId <= 0) {
+      throw new BadRequestException('通知记录 id 非法');
+    }
+
+    return this.mysqlStoreService.getAlertNotificationById(normalizedProjectId, normalizedNotificationId);
+  }
+
   getSnapshot(projectId?: string) {
     return this.mysqlStoreService.getAlertEvaluationSnapshot(projectId?.trim() || 'project_web_store');
   }
 
   getPolicy(projectId?: string) {
     return this.mysqlStoreService.getAlertPolicy(projectId?.trim() || 'project_web_store');
+  }
+
+  async getTemplate(projectId?: string): Promise<AlertTemplateRecord> {
+    const policy = await this.mysqlStoreService.getAlertPolicy(projectId?.trim() || 'project_web_store');
+    return this.toTemplateRecord(policy);
   }
 
   async updateRule(input: UpdateAlertRuleDto) {
@@ -115,8 +138,46 @@ export class AlertsService {
     return this.mysqlStoreService.upsertAlertPolicy(nextPolicy);
   }
 
+  async updateTemplate(input: UpdateAlertTemplateDto): Promise<AlertTemplateRecord> {
+    const projectId = input.projectId?.trim() || 'project_web_store';
+    const existing = await this.mysqlStoreService.getAlertPolicy(projectId);
+    const nextPolicy: AlertPolicyRecord = {
+      ...existing,
+      projectId,
+      templateSubject: input.subject?.trim(),
+      templateBody: input.body?.trim(),
+    };
+
+    this.validatePolicy(nextPolicy);
+    const updated = await this.mysqlStoreService.upsertAlertPolicy(nextPolicy);
+    return this.toTemplateRecord(updated);
+  }
+
   async updateAlertLifecycle(input: UpdateAlertLifecycleDto) {
     const projectId = input.projectId?.trim() || 'project_web_store';
+    if (input.action === 'activate') {
+      const rule = (await this.mysqlStoreService.getAlertRules(projectId)).find((item) => item.ruleKey === input.ruleKey);
+      if (!rule) {
+        throw new BadRequestException('告警规则不存在');
+      }
+
+      const snapshot = await this.mysqlStoreService.getAlertEvaluationSnapshot(projectId);
+      await this.deliverNotification({
+        rule,
+        snapshot,
+        notificationType: 'triggered',
+        lifecycleStatus: 'active',
+        triggerValue: this.getLifecycleTriggerValue(rule, snapshot),
+        thresholdValue: this.getLifecycleThresholdValue(rule),
+        sampleCount: this.getLifecycleSampleCount(rule, snapshot),
+        details: input.note?.trim() || '告警已被手动激活',
+        actionNote: input.note?.trim() ?? '',
+        actedBy: input.actedBy?.trim() || 'manual',
+      });
+
+      return this.mysqlStoreService.listAlertNotifications(projectId);
+    }
+
     const activeNotification = await this.mysqlStoreService.getActiveAlertNotification(projectId, input.ruleKey);
     if (!activeNotification) {
       throw new BadRequestException('当前规则没有活动中的告警');
@@ -234,6 +295,51 @@ export class AlertsService {
     if (!policy.templateBody.trim()) {
       throw new BadRequestException('邮件正文模板不能为空');
     }
+  }
+
+  private toTemplateRecord(policy: AlertPolicyRecord): AlertTemplateRecord {
+    return {
+      projectId: policy.projectId,
+      subject: policy.templateSubject,
+      body: policy.templateBody,
+      variables: this.getTemplateVariables(),
+      updatedAt: policy.updatedAt,
+    };
+  }
+
+  private getTemplateVariables() {
+    return [
+      'projectId',
+      'ruleName',
+      'notificationType',
+      'triggerValue',
+      'thresholdValue',
+      'sampleCount',
+      'errorCount',
+      'formSuccessRatePct',
+      'apiFailureRatePct',
+      'details',
+      'actionNote',
+      'actedBy',
+      'timestamp',
+    ];
+  }
+
+  private getLifecycleTriggerValue(rule: AlertRuleRecord, snapshot: AlertEvaluationSnapshot) {
+    if (rule.ruleKey === 'error_spike') return snapshot.errorCount;
+    if (rule.ruleKey === 'http_failure_spike') return snapshot.apiFailureCount;
+    if (rule.ruleKey === 'api_failure_rate_high') return snapshot.apiFailureRate;
+    return snapshot.formSuccessRate;
+  }
+
+  private getLifecycleThresholdValue(rule: AlertRuleRecord) {
+    return Number(rule.thresholdCount ?? rule.thresholdRate ?? 0);
+  }
+
+  private getLifecycleSampleCount(rule: AlertRuleRecord, snapshot: AlertEvaluationSnapshot) {
+    if (rule.ruleKey === 'error_spike') return snapshot.errorCount;
+    if (rule.ruleKey === 'http_failure_spike' || rule.ruleKey === 'api_failure_rate_high') return snapshot.apiRequestCount;
+    return snapshot.formSubmits;
   }
 
   private async evaluateRule(rule: AlertRuleRecord, snapshot: AlertEvaluationSnapshot): Promise<EvaluatedRule> {

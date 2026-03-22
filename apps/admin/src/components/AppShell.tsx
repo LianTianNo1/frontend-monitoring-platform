@@ -9,6 +9,10 @@ const navItems = [
   { to: '/replays', label: '回放', hint: 'Session Replay' },
   { to: '/forms', label: '表单分析', hint: 'Conversion Signals' },
   { to: '/releases', label: '版本管理', hint: 'Release Control' },
+  { to: '/alerts/rules', label: '告警规则', hint: 'Rule Desk' },
+  { to: '/alerts/notifications', label: '通知记录', hint: 'Message Log' },
+  { to: '/alerts/templates', label: '告警模板', hint: 'Template Editor' },
+  { to: '/alerts/policy', label: '通知策略', hint: 'Project Policy' },
   { to: '/settings', label: '设置', hint: 'SMTP Config' },
 ];
 

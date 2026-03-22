@@ -2,20 +2,10 @@ import { SectionCard } from '@monitor/ui-kit';
 import { useEffect, useMemo, useState } from 'react';
 import { useProjectContext } from '../context/ProjectContext';
 import {
-  fetchAlertNotifications,
-  fetchAlertPolicy,
-  fetchAlertRules,
-  fetchAlertSnapshot,
   fetchProjectSmtpSettings,
-  saveAlertPolicy,
-  saveAlertRule,
   saveProjectSmtpSettings,
   sendTestEmail,
-  type AlertNotification,
-  type AlertPolicy,
-  type AlertRule,
   type SmtpSettings,
-  updateAlertLifecycle,
 } from '../lib/api';
 
 const initialForm: SmtpSettings = {
@@ -26,17 +16,6 @@ const initialForm: SmtpSettings = {
   pass: '',
   from: '',
   to: '',
-};
-
-const initialPolicy: AlertPolicy = {
-  projectId: '',
-  defaultRecipients: '',
-  notifyOnTrigger: true,
-  notifyOnRecovery: true,
-  notifyOnIgnore: false,
-  templateSubject: '',
-  templateBody: '',
-  updatedAt: null,
 };
 
 function normalizeForm(form: SmtpSettings): SmtpSettings {
@@ -66,17 +45,6 @@ function validateForm(form: SmtpSettings) {
 export function SettingsPage() {
   const { currentProject, currentProjectId } = useProjectContext();
   const [form, setForm] = useState<SmtpSettings>(initialForm);
-  const [alertRules, setAlertRules] = useState<AlertRule[]>([]);
-  const [alertNotifications, setAlertNotifications] = useState<AlertNotification[]>([]);
-  const [alertPolicy, setAlertPolicy] = useState<AlertPolicy>(initialPolicy);
-  const [snapshot, setSnapshot] = useState<{
-    errorCount: number;
-    formSubmits: number;
-    formSuccessRate: number;
-    apiRequestCount: number;
-    apiFailureCount: number;
-    apiFailureRate: number;
-  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -109,23 +77,6 @@ export function SettingsPage() {
           from: data.from ?? '',
           to: data.to ?? '',
         });
-        const [rules, notifications, nextSnapshot, policy] = await Promise.all([
-          fetchAlertRules(currentProjectId),
-          fetchAlertNotifications(currentProjectId),
-          fetchAlertSnapshot(currentProjectId),
-          fetchAlertPolicy(currentProjectId),
-        ]);
-        setAlertRules(rules);
-        setAlertNotifications(notifications);
-        setAlertPolicy(policy);
-        setSnapshot({
-          errorCount: nextSnapshot.errorCount,
-          formSubmits: nextSnapshot.formSubmits,
-          formSuccessRate: nextSnapshot.formSuccessRate,
-          apiRequestCount: nextSnapshot.apiRequestCount,
-          apiFailureCount: nextSnapshot.apiFailureCount,
-          apiFailureRate: nextSnapshot.apiFailureRate,
-        });
       })
       .catch((nextError: Error) => {
         if (!active) {
@@ -148,8 +99,8 @@ export function SettingsPage() {
   const summary = useMemo(() => ({
     endpoint: form.host ? `${form.host}:${form.port || '--'}` : '--',
     transport: form.secure ? 'Secure SMTP' : 'Plain / STARTTLS',
-    recipient: form.to || alertPolicy.defaultRecipients || '--',
-  }), [alertPolicy.defaultRecipients, form]);
+    recipient: form.to || '--',
+  }), [form]);
 
   const connectionHint = useMemo(() => {
     if (form.port === 465) {
@@ -169,14 +120,6 @@ export function SettingsPage() {
 
   function updateField<K extends keyof SmtpSettings>(key: K, value: SmtpSettings[K]) {
     setForm((current) => ({ ...current, [key]: value }));
-  }
-
-  function updateRule(ruleKey: AlertRule['ruleKey'], patch: Partial<AlertRule>) {
-    setAlertRules((current) => current.map((rule) => (rule.ruleKey === ruleKey ? { ...rule, ...patch } : rule)));
-  }
-
-  function updatePolicy(patch: Partial<AlertPolicy>) {
-    setAlertPolicy((current) => ({ ...current, ...patch }));
   }
 
   async function persistSettings() {
@@ -228,63 +171,12 @@ export function SettingsPage() {
     }
   }
 
-  async function handleSaveRule(rule: AlertRule) {
-    setError('');
-    setStatus('');
-
-    try {
-      const saved = await saveAlertRule({
-        ...rule,
-        projectId: currentProjectId ?? rule.projectId,
-      });
-      setAlertRules((current) => current.map((item) => (item.ruleKey === saved.ruleKey ? saved : item)));
-      setStatus(`规则「${saved.name}」已保存。`);
-    } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : '告警规则保存失败');
-    }
-  }
-
-  async function handleSavePolicy() {
-    setError('');
-    setStatus('');
-
-    try {
-      const saved = await saveAlertPolicy({
-        ...alertPolicy,
-        projectId: currentProjectId ?? alertPolicy.projectId,
-      });
-      setAlertPolicy(saved);
-      setStatus('项目级通知策略已保存。');
-    } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : '项目级通知策略保存失败');
-    }
-  }
-
-  async function handleLifecycle(ruleKey: AlertRule['ruleKey'], action: 'recover' | 'ignore') {
-    setError('');
-    setStatus('');
-
-    try {
-      const notifications = await updateAlertLifecycle({
-        projectId: currentProjectId,
-        ruleKey,
-        action,
-        actedBy: 'admin-ui',
-        note: action === 'recover' ? '控制台手动恢复' : '控制台手动忽略',
-      });
-      setAlertNotifications(notifications);
-      setStatus(action === 'recover' ? '已手动恢复告警。' : '已手动忽略告警。');
-    } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : '告警状态更新失败');
-    }
-  }
-
   return (
     <div className="page-grid">
       <section className="dashboard-hero dashboard-hero-compact page-hero-settings">
         <div className="dashboard-hero-main">
           <p className="eyebrow">SMTP Settings</p>
-          <h3>把邮件通道配置与验证收进同一张控制台，支持按项目隔离邮件通知配置。</h3>
+          <h3>将 SMTP 发信通道单独收束为基础设施配置页，专注完成项目级邮件出口的连接、校验与联调。</h3>
           <p>当前项目：{currentProject?.name ?? '未选择项目'}。切换侧栏项目后，设置页会自动切换到对应项目的 SMTP 配置。</p>
         </div>
         <div className="dashboard-hero-side">
@@ -360,136 +252,27 @@ export function SettingsPage() {
       </SectionCard>
 
       <SectionCard
-        title="项目级通知策略与模板"
-        subtitle="支持项目级默认收件人、触发/恢复/忽略通知开关，以及邮件标题/正文模板"
-        accent="linear-gradient(135deg, #364d2a, #5ea05f)"
+        title="告警中心入口"
+        subtitle="规则、生命周期、模板和项目策略已经拆分为独立产品页，便于按职责管理"
+        accent="linear-gradient(135deg, #274a66, #6ab2de)"
       >
-        <div className="release-form-grid settings-form-grid">
-          <label className="filter-field release-form-grid-wide">
-            <span>默认收件人</span>
-            <input value={alertPolicy.defaultRecipients} onChange={(event) => updatePolicy({ defaultRecipients: event.target.value })} placeholder="留空则回退到 SMTP To" />
-          </label>
-          <label className="filter-field settings-checkbox-field">
-            <span>触发通知</span>
-            <button type="button" className={alertPolicy.notifyOnTrigger ? 'settings-toggle settings-toggle-active' : 'settings-toggle'} onClick={() => updatePolicy({ notifyOnTrigger: !alertPolicy.notifyOnTrigger })}>
-              <span className="settings-toggle-knob" />
-              <strong>{alertPolicy.notifyOnTrigger ? '已开启' : '已关闭'}</strong>
-            </button>
-          </label>
-          <label className="filter-field settings-checkbox-field">
-            <span>恢复通知</span>
-            <button type="button" className={alertPolicy.notifyOnRecovery ? 'settings-toggle settings-toggle-active' : 'settings-toggle'} onClick={() => updatePolicy({ notifyOnRecovery: !alertPolicy.notifyOnRecovery })}>
-              <span className="settings-toggle-knob" />
-              <strong>{alertPolicy.notifyOnRecovery ? '已开启' : '已关闭'}</strong>
-            </button>
-          </label>
-          <label className="filter-field settings-checkbox-field">
-            <span>忽略通知</span>
-            <button type="button" className={alertPolicy.notifyOnIgnore ? 'settings-toggle settings-toggle-active' : 'settings-toggle'} onClick={() => updatePolicy({ notifyOnIgnore: !alertPolicy.notifyOnIgnore })}>
-              <span className="settings-toggle-knob" />
-              <strong>{alertPolicy.notifyOnIgnore ? '已开启' : '已关闭'}</strong>
-            </button>
-          </label>
-          <label className="filter-field release-form-grid-wide">
-            <span>标题模板</span>
-            <input value={alertPolicy.templateSubject} onChange={(event) => updatePolicy({ templateSubject: event.target.value })} placeholder="支持 {{projectId}} / {{ruleName}} / {{notificationType}}" />
-          </label>
-          <label className="filter-field release-form-grid-wide">
-            <span>正文模板</span>
-            <textarea value={alertPolicy.templateBody} onChange={(event) => updatePolicy({ templateBody: event.target.value })} rows={8} />
-          </label>
-        </div>
-        <div className="release-form-actions settings-form-actions">
-          <button type="button" onClick={handleSavePolicy}>保存通知策略</button>
-        </div>
-      </SectionCard>
-
-      <SectionCard
-        title="基础告警规则"
-        subtitle="新增错误数、表单成功率、接口失败数、接口失败率四类规则，支持项目级收件人覆盖"
-        accent="linear-gradient(135deg, #17324b, #286f95)"
-      >
-        {snapshot ? (
-          <p className="status-message">
-            当前窗口快照：近 10 分钟错误数 {snapshot.errorCount}，近 30 分钟表单提交 {snapshot.formSubmits}，成功率 {(snapshot.formSuccessRate * 100).toFixed(1)}%，近 15 分钟接口失败 {snapshot.apiFailureCount}/{snapshot.apiRequestCount}，失败率 {(snapshot.apiFailureRate * 100).toFixed(1)}%
-          </p>
-        ) : null}
-
         <div className="settings-note-stack">
-          {alertRules.map((rule) => {
-            const isCountRule = rule.ruleKey === 'error_spike' || rule.ruleKey === 'http_failure_spike';
-            return (
-              <article key={rule.ruleKey} className="monitoring-mini-stat monitoring-mini-stat-neutral">
-                <div className="release-form-grid settings-form-grid" style={{ marginTop: 12 }}>
-                  <label className="filter-field">
-                    <span>规则名</span>
-                    <input value={rule.name} onChange={(event) => updateRule(rule.ruleKey, { name: event.target.value })} />
-                  </label>
-                  <label className="filter-field settings-checkbox-field">
-                    <span>启用</span>
-                    <button type="button" className={rule.enabled ? 'settings-toggle settings-toggle-active' : 'settings-toggle'} onClick={() => updateRule(rule.ruleKey, { enabled: !rule.enabled })}>
-                      <span className="settings-toggle-knob" />
-                      <strong>{rule.enabled ? '已启用' : '已停用'}</strong>
-                    </button>
-                  </label>
-                  <label className="filter-field">
-                    <span>窗口(分钟)</span>
-                    <input type="number" value={rule.windowMinutes} onChange={(event) => updateRule(rule.ruleKey, { windowMinutes: Number(event.target.value) || 0 })} />
-                  </label>
-                  <label className="filter-field">
-                    <span>{isCountRule ? '次数阈值' : '比例阈值(0-1)'}</span>
-                    <input
-                      type="number"
-                      step={isCountRule ? '1' : '0.01'}
-                      value={String(isCountRule ? (rule.thresholdCount ?? 0) : (rule.thresholdRate ?? 0))}
-                      onChange={(event) => updateRule(rule.ruleKey, isCountRule ? { thresholdCount: Number(event.target.value) || 0 } : { thresholdRate: Number(event.target.value) || 0 })}
-                    />
-                  </label>
-                  <label className="filter-field">
-                    <span>最小样本</span>
-                    <input type="number" value={rule.minSamples} onChange={(event) => updateRule(rule.ruleKey, { minSamples: Number(event.target.value) || 0 })} />
-                  </label>
-                  <label className="filter-field">
-                    <span>冷却(分钟)</span>
-                    <input type="number" value={rule.cooldownMinutes} onChange={(event) => updateRule(rule.ruleKey, { cooldownMinutes: Number(event.target.value) || 0 })} />
-                  </label>
-                  <label className="filter-field release-form-grid-wide">
-                    <span>单独收件人(可选)</span>
-                    <input value={rule.recipients} onChange={(event) => updateRule(rule.ruleKey, { recipients: event.target.value })} placeholder="留空则使用项目级通知策略 / SMTP To" />
-                  </label>
-                </div>
-                <div className="release-form-actions settings-form-actions">
-                  <button type="button" onClick={() => handleSaveRule(rule)}>保存规则</button>
-                  <button type="button" className="secondary-action" onClick={() => handleLifecycle(rule.ruleKey, 'recover')}>手动恢复</button>
-                  <button type="button" className="secondary-action" onClick={() => handleLifecycle(rule.ruleKey, 'ignore')}>手动忽略</button>
-                </div>
-              </article>
-            );
-          })}
+          <article className="monitoring-mini-stat monitoring-mini-stat-neutral">
+            <span>告警规则</span>
+            <strong>/alerts/rules</strong>
+            <p>查看规则列表、编辑阈值参数，并执行手动恢复 / 忽略的生命周期动作。</p>
+          </article>
+          <article className="monitoring-mini-stat monitoring-mini-stat-mint">
+            <span>通知记录</span>
+            <strong>/alerts/notifications</strong>
+            <p>回看触发 / 恢复 / 忽略通知的详细投递结果与邮件内容。</p>
+          </article>
+          <article className="monitoring-mini-stat monitoring-mini-stat-alert">
+            <span>模板与策略</span>
+            <strong>/alerts/templates · /alerts/policy</strong>
+            <p>分别管理邮件模板内容与项目级通知开关、默认收件链路。</p>
+          </article>
         </div>
-      </SectionCard>
-
-      <SectionCard
-        title="告警发送记录"
-        subtitle="展示真实告警发送结果，包括触发/恢复/忽略、生命周期状态、目标收件人和触发值"
-        accent="linear-gradient(135deg, #2f2446, #7b4fb8)"
-      >
-        {alertNotifications.length ? (
-          <div className="settings-note-stack">
-            {alertNotifications.map((item) => (
-              <article key={item.id} className={item.status === 'sent' ? 'monitoring-mini-stat monitoring-mini-stat-mint' : 'monitoring-mini-stat monitoring-mini-stat-alert'}>
-                <span>{new Date(item.createdAt).toLocaleString('zh-CN')}</span>
-                <strong>{item.ruleName}</strong>
-                <p>状态：{item.status} ｜ 类型：{item.notificationType} ｜ 生命周期：{item.lifecycleStatus} ｜ 收件人：{item.sentTo || '--'}</p>
-                <p>触发值：{item.triggerValue} ｜ 阈值：{item.thresholdValue} ｜ 样本量：{item.sampleCount}</p>
-                <p>{item.errorMessage || item.subject}</p>
-                {item.actionNote ? <p>备注：{item.actionNote}{item.actedBy ? `（${item.actedBy}）` : ''}</p> : null}
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="status-message">暂无告警发送记录。</p>
-        )}
       </SectionCard>
     </div>
   );

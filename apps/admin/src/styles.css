@@ -1510,6 +1510,31 @@ a {
   background: linear-gradient(135deg, rgba(18, 35, 60, 0.94), rgba(10, 22, 33, 0.88));
 }
 
+.page-hero-alerts-rules,
+.page-hero-alerts-notifications,
+.page-hero-alerts-templates,
+.page-hero-alerts-policy {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 30px;
+  box-shadow: 0 18px 40px rgba(2, 8, 12, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.page-hero-alerts-rules {
+  background: linear-gradient(135deg, rgba(18, 44, 67, 0.95), rgba(8, 21, 31, 0.88));
+}
+
+.page-hero-alerts-notifications {
+  background: linear-gradient(135deg, rgba(42, 22, 59, 0.95), rgba(10, 21, 33, 0.88));
+}
+
+.page-hero-alerts-templates {
+  background: linear-gradient(135deg, rgba(20, 49, 55, 0.95), rgba(9, 22, 31, 0.88));
+}
+
+.page-hero-alerts-policy {
+  background: linear-gradient(135deg, rgba(24, 49, 36, 0.95), rgba(10, 23, 30, 0.88));
+}
+
 .page-hero-replays {
   background: linear-gradient(135deg, rgba(35, 18, 55, 0.94), rgba(8, 20, 28, 0.88));
 }
@@ -1921,6 +1946,233 @@ a {
   gap: 12px;
 }
 
+.alert-rules-layout,
+.alert-template-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.alert-rule-list,
+.alert-log-list,
+.alert-lifecycle-list {
+  display: grid;
+  gap: 12px;
+}
+
+.alert-rule-card,
+.alert-log-card,
+.alert-preview-card,
+.alert-detail-panel,
+.alert-template-preview-panel {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 24px;
+  background: linear-gradient(180deg, rgba(10, 22, 31, 0.92), rgba(8, 18, 27, 0.78));
+  box-shadow: 0 18px 40px rgba(2, 8, 12, 0.16);
+}
+
+.alert-rule-card,
+.alert-log-card {
+  padding: 18px 20px;
+  cursor: pointer;
+  transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.alert-rule-card:hover,
+.alert-log-card:hover,
+.alert-rule-card-active,
+.alert-log-card-active {
+  transform: translateY(-1px);
+  border-color: rgba(134, 232, 255, 0.2);
+  background: linear-gradient(180deg, rgba(16, 33, 45, 0.94), rgba(9, 20, 29, 0.84));
+}
+
+.alert-rule-card-top,
+.alert-log-card-top,
+.detail-subsection-header,
+.alert-rule-card-footer,
+.alert-log-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.alert-rule-card h4,
+.alert-log-card h4 {
+  margin: 14px 0 8px;
+  font-size: 22px;
+  font-family: 'Space Grotesk', 'IBM Plex Sans', sans-serif;
+  letter-spacing: -0.03em;
+}
+
+.alert-rule-card p,
+.alert-log-card p,
+.detail-subsection-header span,
+.alert-modal-copy,
+.alert-message-block p {
+  margin: 0;
+  color: var(--text-soft);
+  line-height: 1.7;
+}
+
+.alert-rule-card-stats,
+.alert-delivery-state-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.alert-rule-card-stats div {
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.alert-rule-card-stats span,
+.alert-rule-card-footer span,
+.alert-log-meta span,
+.detail-subsection-header span {
+  color: rgba(239, 245, 248, 0.52);
+  font-size: 12px;
+}
+
+.alert-rule-card-stats strong,
+.alert-rule-card-footer strong,
+.alert-log-card-top strong,
+.alert-log-meta strong {
+  display: block;
+  margin-top: 8px;
+}
+
+.alert-rule-indicator {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  box-shadow: 0 0 18px currentColor;
+}
+
+.alert-rule-indicator-alert {
+  color: #ff9b82;
+  background: #ff9b82;
+}
+
+.alert-rule-indicator-neutral {
+  color: #8ecfff;
+  background: #8ecfff;
+}
+
+.alert-rule-indicator-mint {
+  color: #5ce3b2;
+  background: #5ce3b2;
+}
+
+.alert-detail-panel,
+.alert-template-preview-panel {
+  padding: 18px;
+}
+
+.alert-editor-panel,
+.alert-template-form {
+  display: grid;
+  gap: 16px;
+}
+
+.alert-lifecycle-item {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.alert-lifecycle-item strong,
+.alert-message-code,
+.alert-message-block p {
+  word-break: break-word;
+}
+
+.alert-lifecycle-item span {
+  display: block;
+  margin-top: 8px;
+  color: rgba(239, 245, 248, 0.58);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.alert-log-toolbar-grid {
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(180px, 0.4fr));
+}
+
+.alert-log-list {
+  align-content: start;
+}
+
+.alert-log-card-top {
+  align-items: flex-start;
+}
+
+.alert-log-meta {
+  margin-top: 14px;
+}
+
+.alert-message-block {
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.alert-message-code {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: 'IBM Plex Sans', 'PingFang SC', sans-serif;
+  color: rgba(239, 245, 248, 0.84);
+  line-height: 1.75;
+}
+
+.alert-template-preview-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.alert-preview-card {
+  padding: 18px;
+}
+
+.alert-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(3, 8, 12, 0.68);
+  backdrop-filter: blur(10px);
+}
+
+.alert-modal-card {
+  width: min(560px, 100%);
+  padding: 24px;
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, rgba(10, 22, 31, 0.98), rgba(8, 18, 27, 0.95));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.32);
+  display: grid;
+  gap: 16px;
+}
+
+.alert-modal-card h3 {
+  margin: 0;
+  font-size: 28px;
+  font-family: 'Space Grotesk', 'IBM Plex Sans', sans-serif;
+}
+
 .release-upload-note {
   padding: 22px;
 }
@@ -2010,7 +2262,9 @@ a {
   .monitoring-split-layout,
   .release-overview-grid,
   .release-form-layout,
-  .settings-layout {
+  .settings-layout,
+  .alert-rules-layout,
+  .alert-template-layout {
     grid-template-columns: 1fr;
   }
 }
@@ -2043,7 +2297,11 @@ a {
   .detail-stat-grid,
   .release-form-grid,
   .settings-form-grid,
-  .replay-session-kpis {
+  .replay-session-kpis,
+  .alert-rule-card-stats,
+  .alert-delivery-state-grid,
+  .alert-lifecycle-item,
+  .alert-log-toolbar-grid {
     grid-template-columns: 1fr;
   }
 

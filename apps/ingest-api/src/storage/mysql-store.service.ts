@@ -309,6 +309,12 @@ export type AlertNotificationRecord = {
   createdAt: string;
 };
 
+export type AlertNotificationDetailRecord = AlertNotificationRecord & {
+  projectName: string | null;
+  recipients: string[];
+  smtpConfigured: boolean;
+};
+
 export type AlertPolicyRecord = {
   projectId: string;
   defaultRecipients: string;
@@ -317,6 +323,14 @@ export type AlertPolicyRecord = {
   notifyOnIgnore: boolean;
   templateSubject: string;
   templateBody: string;
+  updatedAt: string | null;
+};
+
+export type AlertTemplateRecord = {
+  projectId: string;
+  subject: string;
+  body: string;
+  variables: string[];
   updatedAt: string | null;
 };
 
@@ -648,6 +662,45 @@ export class MysqlStoreService implements OnModuleInit {
     return rows.map((row) => this.mapAlertNotificationRow(row, projectId));
   }
 
+  async getAlertNotificationById(projectId: string, notificationId: number): Promise<AlertNotificationDetailRecord | null> {
+    const [result] = await this.pool.execute(
+      `SELECT n.id, n.project_id, n.rule_key, n.rule_name, n.status, n.notification_type, n.lifecycle_status, n.sent_to, n.subject, n.body, n.message_id, n.error_message, n.trigger_value, n.threshold_value, n.sample_count, n.action_note, n.acted_by, n.resolved_at, n.created_at,
+              p.name AS project_name,
+              s.host AS smtp_host,
+              s.username AS smtp_username,
+              s.password AS smtp_password,
+              s.from_email AS smtp_from,
+              s.to_email AS smtp_to
+       FROM monitor_alert_notifications n
+       LEFT JOIN monitor_projects p ON p.id = n.project_id
+       LEFT JOIN monitor_smtp_settings s ON s.project_id = n.project_id
+       WHERE n.project_id = ? AND n.id = ?
+       LIMIT 1`,
+      [projectId, notificationId],
+    );
+
+    const rows = result as Array<AlertNotificationRow & {
+      project_name: string | null;
+      smtp_host: string | null;
+      smtp_username: string | null;
+      smtp_password: string | null;
+      smtp_from: string | null;
+      smtp_to: string | null;
+    }>;
+    const row = rows[0];
+    if (!row) {
+      return null;
+    }
+
+    const base = this.mapAlertNotificationRow(row, projectId);
+    return {
+      ...base,
+      projectName: row.project_name ? String(row.project_name) : null,
+      recipients: parseStringArray(row.sent_to),
+      smtpConfigured: Boolean(row.smtp_host && row.smtp_username && row.smtp_password && row.smtp_from && row.smtp_to),
+    };
+  }
+
   async recordAlertNotification(input: {
     projectId: string;
     ruleKey: AlertRuleKey;
@@ -792,6 +845,15 @@ export class MysqlStoreService implements OnModuleInit {
       apiFailureCount: httpFailed,
       apiFailureRate: httpTotal ? httpFailed / httpTotal : 0,
     };
+  }
+
+  async getProjectName(projectId: string): Promise<string | null> {
+    const [result] = await this.pool.execute(
+      'SELECT name FROM monitor_projects WHERE id = ? LIMIT 1',
+      [projectId],
+    );
+    const rows = result as Array<RowDataPacket & { name: string }>;
+    return rows[0]?.name ? String(rows[0].name) : null;
   }
 
   async getProjects(): Promise<ProjectSummary[]> {
