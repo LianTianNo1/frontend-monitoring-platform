@@ -1207,12 +1207,42 @@ export class MysqlStoreService implements OnModuleInit {
     const rawType = String(event.type ?? 'replay');
     if (rawType === 'full_snapshot') {
       const payload = parseJsonValue<Record<string, unknown>>(event.data, {});
-      const inlineStyles = parseJsonValue<string[]>((payload as { inlineStyles?: unknown }).inlineStyles, []);
+      const rawInlineStyles = parseJsonValue<unknown[]>((payload as { inlineStyles?: unknown }).inlineStyles, []);
+      const inlineStyles = rawInlineStyles
+        .map((entry): { cssText: string; sourceHref?: string } | null => {
+          if (typeof entry === 'string') {
+            return {
+              cssText: entry,
+              sourceHref: String(payload.baseHref ?? payload.href ?? ''),
+            };
+          }
+
+          if (!entry || typeof entry !== 'object') {
+            return null;
+          }
+
+          const candidate = entry as { cssText?: unknown; sourceHref?: unknown };
+          if (typeof candidate.cssText !== 'string' || !candidate.cssText.trim()) {
+            return null;
+          }
+
+          return {
+            cssText: candidate.cssText,
+            sourceHref: typeof candidate.sourceHref === 'string'
+              ? candidate.sourceHref
+              : String(payload.baseHref ?? payload.href ?? ''),
+          };
+        })
+        .filter((item): item is { cssText: string; sourceHref?: string } => item !== null);
+      const stylesheets = parseJsonValue<Record<string, unknown>[]>((payload as { stylesheets?: unknown }).stylesheets, []);
+      const documentStyles = parseJsonValue<Record<string, unknown>>((payload as { documentStyles?: unknown }).documentStyles, {});
       return {
         type: 'dom_snapshot',
         payload: {
           ...payload,
           inlineStyles,
+          stylesheets,
+          documentStyles,
         },
       };
     }

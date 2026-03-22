@@ -68,6 +68,7 @@ export function AlertTemplatesPage() {
   const previewSubject = useMemo(() => renderTemplate(policy.templateSubject || '【{{projectId}}】{{ruleName}} / {{notificationType}}'), [policy.templateSubject]);
   const previewBody = useMemo(() => renderTemplate(policy.templateBody || '项目：{{projectId}}\n规则：{{ruleName}}\n状态：{{notificationType}} / {{lifecycleStatus}}\n触发值：{{triggerValue}}\n阈值：{{thresholdValue}}\n样本量：{{sampleCount}}'), [policy.templateBody]);
   const templateLineCount = (policy.templateBody || '').split('\n').filter(Boolean).length;
+  const subjectLength = policy.templateSubject.length;
 
   async function handleSave() {
     setStatus('');
@@ -138,6 +139,12 @@ export function AlertTemplatesPage() {
               </div>
             </div>
 
+            <div className="toolbar-meta-strip">
+              <span className="table-chip table-chip-muted">subject {subjectLength || 0} chars</span>
+              <span className="table-chip table-chip-muted">body {templateLineCount || 0} lines</span>
+              <span className="table-chip table-chip-muted">preview live</span>
+            </div>
+
             <div className="detail-stat-grid detail-stat-grid-compact">
               <article>
                 <span>默认主题</span>
@@ -179,6 +186,12 @@ export function AlertTemplatesPage() {
               <span>Template Intent</span>
               <strong>Readable Before Actionable</strong>
               <p>先让值班同学迅速理解发生了什么，再决定是否需要进入 issue / release / replay 深挖。</p>
+            </article>
+
+            <article className="monitoring-mini-stat monitoring-mini-stat-neutral release-side-card">
+              <span>Preview Health</span>
+              <strong>{policy.updatedAt ? '已落库配置' : '本地编辑中'}</strong>
+              <p>{policy.updatedAt ? `最近更新于 ${new Date(policy.updatedAt).toLocaleString('zh-CN')}` : '尚未保存到项目级 policy，当前为未提交草稿。'}</p>
             </article>
 
             <div className="alert-preview-card">

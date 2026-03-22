@@ -33,6 +33,110 @@ type SnapshotStylesheet = {
   referrerPolicy?: string;
 };
 
+type SnapshotDocumentStyles = {
+  htmlBackgroundColor?: string;
+  bodyBackgroundColor?: string;
+  bodyColor?: string;
+};
+
+type SnapshotInlineStyle = {
+  cssText: string;
+  sourceHref?: string;
+};
+
+function isLikelyValidUrl(value: string) {
+  if (!value) {
+    return false;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  return /^(https?:|data:|blob:|\/|\.\/|\.\.\/)/.test(normalized);
+}
+
+function normalizeReplayUrl(value: string, baseHref: string, snapshotHref: string) {
+  if (!value) {
+    return '';
+  }
+
+  try {
+    return new URL(value, baseHref || snapshotHref || window.location.href).href;
+  } catch {
+    return value;
+  }
+}
+
+function normalizeSnapshotStylesheets(stylesheets: SnapshotStylesheet[], baseHref: string, snapshotHref: string) {
+  const result: SnapshotStylesheet[] = [];
+  const seen = new Set<string>();
+
+  stylesheets.forEach((stylesheet) => {
+    const href = normalizeReplayUrl(stylesheet.href, baseHref, snapshotHref);
+    if (!isLikelyValidUrl(href) || seen.has(href)) {
+      return;
+    }
+
+    seen.add(href);
+    result.push({
+      ...stylesheet,
+      href,
+    });
+  });
+
+  return result;
+}
+
+function sanitizeInlineStyleCss(cssText: string, baseHref: string, snapshotHref: string) {
+  if (!cssText.trim()) {
+    return '';
+  }
+
+  return cssText.replace(/url\(([^)]+)\)/gi, (match, rawValue: string) => {
+    const trimmed = rawValue.trim();
+    const unquoted = trimmed.replace(/^(["'])(.*)\1$/, '$2').trim();
+    if (!unquoted || /^(data:|blob:|https?:|#)/i.test(unquoted)) {
+      return match;
+    }
+
+    const absoluteUrl = normalizeReplayUrl(unquoted, baseHref, snapshotHref);
+    const quote = trimmed.startsWith('"') ? '"' : trimmed.startsWith("'") ? "'" : '"';
+    return `url(${quote}${absoluteUrl}${quote})`;
+  });
+}
+
+function normalizeInlineStyles(inlineStyles: Array<string | SnapshotInlineStyle>, baseHref: string, snapshotHref: string) {
+  const normalized: SnapshotInlineStyle[] = [];
+  const seen = new Set<string>();
+
+  inlineStyles.forEach((entry) => {
+    const style = typeof entry === 'string'
+      ? { cssText: entry, sourceHref: baseHref || snapshotHref }
+      : entry;
+
+    if (!style || typeof style.cssText !== 'string') {
+      return;
+    }
+
+    const resolvedBaseHref = style.sourceHref || baseHref || snapshotHref;
+    const cssText = sanitizeInlineStyleCss(style.cssText, resolvedBaseHref, snapshotHref).trim();
+    if (!cssText) {
+      return;
+    }
+
+    const dedupeKey = `${resolvedBaseHref}::${cssText}`;
+    if (seen.has(dedupeKey)) {
+      return;
+    }
+
+    seen.add(dedupeKey);
+    normalized.push({
+      cssText,
+      sourceHref: resolvedBaseHref,
+    });
+  });
+
+  return normalized;
+}
+
 function applyElementState(element: Element, attributes: Record<string, string> = {}) {
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
     const replayValue = attributes.value;
@@ -106,8 +210,8 @@ function appendStylesheetLinks(doc: Document, stylesheets: SnapshotStylesheet[])
   });
 }
 
-function appendInlineStyles(doc: Document, cssTexts: string[]) {
-  if (!cssTexts.length) {
+function appendInlineStyles(doc: Document, inlineStyles: SnapshotInlineStyle[]) {
+  if (!inlineStyles.length) {
     return;
   }
 
@@ -116,26 +220,100 @@ function appendInlineStyles(doc: Document, cssTexts: string[]) {
   marker.setAttribute('name', 'replay-inline-styles');
   head.appendChild(marker);
 
-  cssTexts.forEach((cssText, index) => {
-    if (!cssText.trim()) {
+  inlineStyles.forEach((styleEntry, index) => {
+    if (!styleEntry.cssText.trim()) {
       return;
     }
 
     const style = doc.createElement('style');
     style.setAttribute('data-replay-inline-style', String(index));
-    style.textContent = cssText;
+    if (styleEntry.sourceHref) {
+      style.setAttribute('data-replay-style-source', styleEntry.sourceHref);
+    }
+    style.textContent = styleEntry.cssText;
     head.appendChild(style);
   });
+}
+
+function convertCanvasPlaceholders(doc: Document) {
+  doc.querySelectorAll('canvas[data-replay-canvas-image]').forEach((node) => {
+    if (!(node instanceof HTMLCanvasElement)) {
+      return;
+    }
+
+    const image = node.getAttribute('data-replay-canvas-image');
+    if (!image) {
+      return;
+    }
+
+    const replacement = doc.createElement('img');
+    replacement.setAttribute('src', image);
+    replacement.setAttribute('alt', 'replay-canvas');
+    replacement.setAttribute('data-replay-node-id', node.getAttribute('data-replay-node-id') || '');
+    replacement.setAttribute('data-replay-canvas-fallback', 'true');
+
+    Array.from(node.attributes).forEach((attr) => {
+      if (attr.name === 'data-replay-canvas-image') {
+        return;
+      }
+
+      replacement.setAttribute(attr.name, attr.value);
+    });
+
+    replacement.style.display = node.style.display || 'block';
+    replacement.style.width = node.getAttribute('width') ? `${node.getAttribute('width')}px` : '100%';
+    replacement.style.height = node.getAttribute('height') ? `${node.getAttribute('height')}px` : 'auto';
+    node.replaceWith(replacement);
+  });
+}
+
+function repairResourceAttributes(root: ParentNode, baseHref: string, snapshotHref: string) {
+  const selectors = ['img[src]', 'source[src]', 'source[srcset]', 'video[poster]', 'video[src]', 'audio[src]', 'track[src]', 'link[href]', 'a[href]', 'iframe[src]'];
+
+  root.querySelectorAll(selectors.join(',')).forEach((node) => {
+    if (!(node instanceof Element)) {
+      return;
+    }
+
+    ['src', 'href', 'poster'].forEach((attributeName) => {
+      const value = node.getAttribute(attributeName);
+      if (!value) {
+        return;
+      }
+
+      node.setAttribute(attributeName, normalizeReplayUrl(value, baseHref, snapshotHref));
+    });
+
+    const srcset = node.getAttribute('srcset');
+    if (srcset) {
+      const normalized = srcset
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .map((candidate) => {
+          const [url, descriptor] = candidate.split(/\s+/, 2);
+          const absoluteUrl = normalizeReplayUrl(url, baseHref, snapshotHref);
+          return descriptor ? `${absoluteUrl} ${descriptor}` : absoluteUrl;
+        })
+        .join(', ');
+      node.setAttribute('srcset', normalized);
+    }
+  });
+}
+
+function createLoadingOverlayMarkup() {
+  return `<div data-replay-loading-overlay="true" style="position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(248,250,252,0.92);color:#334155;font:500 14px/1.4 Inter,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;letter-spacing:.01em;">正在恢复页面样式与资源…</div>`;
 }
 
 function finalizeReplayDocument(
   doc: Document,
   snapshotHref: string,
   baseHref: string,
-  inlineStyles: string[],
+  inlineStyles: SnapshotInlineStyle[],
   stylesheets: SnapshotStylesheet[],
+  documentStyles: SnapshotDocumentStyles,
 ) {
-  const { head } = ensureReplayStructure(doc);
+  const { head, html, body } = ensureReplayStructure(doc);
 
   if (baseHref || snapshotHref) {
     let baseEl = head.querySelector('base');
@@ -148,16 +326,38 @@ function finalizeReplayDocument(
 
   appendStylesheetLinks(doc, stylesheets);
   appendInlineStyles(doc, inlineStyles);
+  repairResourceAttributes(doc, baseHref, snapshotHref);
+  convertCanvasPlaceholders(doc);
+
+  const htmlBackgroundColor = documentStyles.htmlBackgroundColor?.trim();
+  const bodyBackgroundColor = documentStyles.bodyBackgroundColor?.trim();
+  const bodyColor = documentStyles.bodyColor?.trim();
+
+  if (htmlBackgroundColor) {
+    html.style.backgroundColor = htmlBackgroundColor;
+  }
+
+  if (bodyBackgroundColor) {
+    body.style.backgroundColor = bodyBackgroundColor;
+  }
+
+  if (bodyColor) {
+    body.style.color = bodyColor;
+  }
 
   const stabilizeStyle = doc.createElement('style');
   stabilizeStyle.textContent = `
     * { animation: none !important; transition: none !important; caret-color: transparent !important; }
     html, body { overflow: hidden !important; }
-    html { color-scheme: light; }
-    body { margin: 0; min-height: 100vh; background: transparent; }
+    html { color-scheme: light; min-height: 100%; }
+    body { margin: 0; min-height: 100vh; background: ${bodyBackgroundColor || htmlBackgroundColor || '#ffffff'}; color: ${bodyColor || 'inherit'}; }
     iframe { pointer-events: none !important; }
+    img, video, canvas, svg { max-width: 100%; }
+    [data-replay-loading-overlay="true"] { user-select: none; }
   `;
   head.appendChild(stabilizeStyle);
+
+  body.insertAdjacentHTML('afterbegin', createLoadingOverlayMarkup());
 }
 
 function escapeHtml(value: string) {
@@ -216,6 +416,97 @@ function findNearestSnapshotIndex(detail: ReplayDetail, cursor: number) {
   return -1;
 }
 
+function scoreSnapshotCandidate(detail: ReplayDetail, snapshotIndex: number, cursor: number) {
+  const snapshotEvent = detail.events[snapshotIndex];
+  const payload = snapshotEvent?.payload ?? {};
+  const node = payload.node as SerializedNode | undefined;
+  const inlineStyleCount = Array.isArray(payload.inlineStyles) ? payload.inlineStyles.length : 0;
+  const stylesheetCount = Array.isArray(payload.stylesheets) ? payload.stylesheets.length : 0;
+  const viewport = payload.viewport as { width?: number; height?: number } | undefined;
+  const href = String(payload.href ?? '');
+
+  const htmlText = JSON.stringify(node ?? {}).toLowerCase();
+  const hasBodyChildren = Array.isArray(node?.childNodes) && node.childNodes.length > 0;
+
+  let score = 0;
+
+  if (node) {
+    score += 20;
+    if (node.type === 'document' || (node.type === 'element' && node.tagName === 'html')) {
+      score += 8;
+    }
+  }
+
+  if (inlineStyleCount > 0) {
+    score += Math.min(24, inlineStyleCount * 3);
+  }
+
+  if (stylesheetCount > 0) {
+    score += Math.min(18, stylesheetCount * 2);
+  }
+
+  if (Number(viewport?.width ?? 0) > 0 && Number(viewport?.height ?? 0) > 0) {
+    score += 8;
+  }
+
+  if (href) {
+    score += 4;
+  }
+
+  if (hasBodyChildren) {
+    score += 10;
+  }
+
+  if (/(main|app|root|next|nuxt|layout|header|footer|section|article|aside)/.test(htmlText)) {
+    score += 10;
+  }
+
+  if (/(skeleton|placeholder|loading|spinner)/.test(htmlText)) {
+    score -= 12;
+  }
+
+  score -= Math.abs(cursor - snapshotIndex) * 1.25;
+  return score;
+}
+
+function findBestSnapshotBeforeCursor(detail: ReplayDetail, cursor: number) {
+  let bestIndex = -1;
+  let bestScore = Number.NEGATIVE_INFINITY;
+
+  for (let index = 0; index <= Math.min(cursor, detail.events.length - 1); index += 1) {
+    if (detail.events[index]?.type !== 'dom_snapshot') {
+      continue;
+    }
+
+    const score = scoreSnapshotCandidate(detail, index, cursor) + 6;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = index;
+    }
+  }
+
+  return bestIndex;
+}
+
+function findBestSnapshotIndex(detail: ReplayDetail, cursor: number) {
+  let bestIndex = -1;
+  let bestScore = Number.NEGATIVE_INFINITY;
+
+  detail.events.forEach((event, index) => {
+    if (event.type !== 'dom_snapshot') {
+      return;
+    }
+
+    const score = scoreSnapshotCandidate(detail, index, cursor);
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = index;
+    }
+  });
+
+  return bestIndex;
+}
+
 function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<number, Node>): Node {
   if (serialized.type === 'text') {
     const node = doc.createTextNode(serialized.textContent ?? '');
@@ -224,7 +515,9 @@ function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<n
   }
 
   if (serialized.type === 'element') {
-    const element = doc.createElement(serialized.tagName ?? 'div');
+    const tagName = (serialized.tagName ?? 'div').toLowerCase();
+    const safeTagName = tagName === 'script' ? 'noscript' : tagName;
+    const element = doc.createElement(safeTagName);
     element.setAttribute('data-replay-node-id', String(serialized.id));
     Object.entries(serialized.attributes ?? {}).forEach(([key, value]) => {
       element.setAttribute(key, value);
@@ -249,7 +542,14 @@ function createDomNode(serialized: SerializedNode, doc: Document, nodeMap: Map<n
 function rebuildReplayDom(detail: ReplayDetail, cursor: number): ReplayDomResult {
   const doc = document.implementation.createHTMLDocument('Replay Preview');
 
-  const snapshotIndex = findNearestSnapshotIndex(detail, cursor);
+  const nearestSnapshotIndex = findNearestSnapshotIndex(detail, cursor);
+  const bestBeforeCursorIndex = findBestSnapshotBeforeCursor(detail, cursor);
+  const bestSnapshotIndex = findBestSnapshotIndex(detail, cursor);
+  const snapshotIndex = bestBeforeCursorIndex >= 0
+    ? bestBeforeCursorIndex
+    : nearestSnapshotIndex >= 0
+      ? nearestSnapshotIndex
+      : bestSnapshotIndex;
   if (snapshotIndex < 0) {
     return buildFallbackReplayDom(detail, cursor);
   }
@@ -259,10 +559,15 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number): ReplayDomResult
   const root = snapshotEvent.payload.node as SerializedNode | undefined;
   const snapshotHref = String(snapshotEvent.payload.href ?? '');
   const baseHref = String(snapshotEvent.payload.baseHref ?? snapshotHref);
-  const inlineStyles = ((snapshotEvent.payload.inlineStyles as string[] | undefined) ?? []).filter((item) => typeof item === 'string');
-  const stylesheets = ((snapshotEvent.payload.stylesheets as SnapshotStylesheet[] | undefined) ?? []).filter(
-    (item): item is SnapshotStylesheet => !!item && typeof item.href === 'string' && item.href.length > 0,
+  const inlineStyles = normalizeInlineStyles(
+    ((snapshotEvent.payload.inlineStyles as Array<string | SnapshotInlineStyle> | undefined) ?? []),
+    baseHref,
+    snapshotHref,
   );
+  const stylesheets = normalizeSnapshotStylesheets(((snapshotEvent.payload.stylesheets as SnapshotStylesheet[] | undefined) ?? []).filter(
+    (item): item is SnapshotStylesheet => !!item && typeof item.href === 'string' && item.href.length > 0,
+  ), baseHref, snapshotHref);
+  const documentStyles = (snapshotEvent.payload.documentStyles as SnapshotDocumentStyles | undefined) ?? {};
   if (!root) {
     return buildFallbackReplayDom(detail, cursor);
   }
@@ -289,7 +594,7 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number): ReplayDomResult
     });
   }
 
-  finalizeReplayDocument(doc, snapshotHref, baseHref, inlineStyles, stylesheets);
+  finalizeReplayDocument(doc, snapshotHref, baseHref, inlineStyles, stylesheets, documentStyles);
 
   const replayUntil = Math.max(snapshotIndex, cursor);
   detail.events.slice(snapshotIndex + 1, replayUntil + 1).forEach((event) => {
@@ -315,14 +620,15 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number): ReplayDomResult
         }
       });
 
-      attributes.forEach((item) => {
-        const node = nodeMap.get(item.id);
-        if (node instanceof Element) {
-          Array.from(node.attributes).forEach((attr) => node.removeAttribute(attr.name));
-          Object.entries(item.attributes).forEach(([key, value]) => node.setAttribute(key, value));
-          applyElementState(node, item.attributes);
-        }
-      });
+        attributes.forEach((item) => {
+          const node = nodeMap.get(item.id);
+          if (node instanceof Element) {
+            Array.from(node.attributes).forEach((attr) => node.removeAttribute(attr.name));
+            Object.entries(item.attributes).forEach(([key, value]) => node.setAttribute(key, value));
+            applyElementState(node, item.attributes);
+            repairResourceAttributes(node, baseHref, snapshotHref);
+          }
+        });
 
       orderedAdds.forEach((item) => {
         const parent = nodeMap.get(item.parentId);
@@ -333,6 +639,10 @@ function rebuildReplayDom(detail: ReplayDetail, cursor: number): ReplayDomResult
             parent.insertBefore(newNode, nextSibling);
           } else {
             parent.appendChild(newNode);
+          }
+
+          if (newNode instanceof Element || newNode instanceof DocumentFragment) {
+            repairResourceAttributes(newNode, baseHref, snapshotHref);
           }
         }
       });
@@ -464,6 +774,7 @@ export function ReplaysPage() {
   const [pointerTrail, setPointerTrail] = useState<Array<{ x: number; y: number }>>([]);
   const [iframeScale, setIframeScale] = useState(1);
   const [previewMode, setPreviewMode] = useState<'snapshot' | 'fallback'>('snapshot');
+  const replayLoadSeqRef = useRef(0);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const stageViewportRef = useRef<HTMLDivElement | null>(null);
@@ -579,19 +890,35 @@ export function ReplaysPage() {
       }));
     setPointerTrail(trail);
 
+    replayLoadSeqRef.current += 1;
+    const loadSeq = replayLoadSeqRef.current;
+
     iframe.onload = () => {
+      if (loadSeq !== replayLoadSeqRef.current) {
+        return;
+      }
+
       const doc = iframe.contentDocument;
       if (!doc) {
         setTargetBox(null);
         return;
       }
 
+      const settleRender = () => {
+        if (loadSeq !== replayLoadSeqRef.current) {
+          return;
+        }
+
         try {
           doc.defaultView?.scrollTo(replayDom.state.scrollX, replayDom.state.scrollY);
+          const overlay = doc.querySelector('[data-replay-loading-overlay="true"]');
+          overlay?.parentNode?.removeChild(overlay);
+
           if (replayDom.usedFallback) {
             setTargetBox(null);
             return;
           }
+
           const el = viewState.highlightedTargetId
             ? doc.querySelector(`[data-replay-node-id="${viewState.highlightedTargetId}"]`)
             : null;
@@ -611,9 +938,20 @@ export function ReplaysPage() {
           width: (rect.width / width) * 100,
           height: (rect.height / height) * 100,
         });
-      } catch {
-        setTargetBox(null);
+        } catch {
+          setTargetBox(null);
+        }
+      };
+
+      const win = doc.defaultView;
+      if (!win) {
+        settleRender();
+        return;
       }
+
+      win.requestAnimationFrame(() => {
+        win.requestAnimationFrame(settleRender);
+      });
     };
 
     iframe.srcdoc = replayDom.html;
@@ -669,6 +1007,21 @@ export function ReplaysPage() {
         subtitle="会话录制、错误锚点与行为时间线"
         accent="linear-gradient(135deg, #40245d, #7f49a8)"
       >
+      <div className="filter-panel filter-panel-compact monitoring-toolbar-panel replay-toolbar-panel">
+        <div className="filter-panel-heading">
+          <div>
+            <p className="eyebrow">Replay Focus</p>
+            <h3>会话池与时间轴工作区</h3>
+          </div>
+          <span className="filter-panel-note">3s polling</span>
+        </div>
+        <div className="toolbar-meta-strip">
+          <span className="table-chip table-chip-muted">session {selectedId ?? 'none'}</span>
+          <span className="table-chip table-chip-muted">events {replayEvents.length}</span>
+          <span className="table-chip table-chip-muted">mode {previewMode}</span>
+          <span className="table-chip table-chip-muted">cursor {replayEvents.length ? `${cursor + 1}/${replayEvents.length}` : '0/0'}</span>
+        </div>
+      </div>
       <div className="replay-layout replay-layout-elevated">
         <div className="replay-screen">
           {detail.data ? (
@@ -823,6 +1176,11 @@ export function ReplaysPage() {
                 <p className="eyebrow">Session Replay</p>
                 <strong>选择右侧一条回放开始预览</strong>
                 <p>这里会展示页面快照、鼠标轨迹、点击高亮和事件明细。</p>
+                <div className="detail-pill-list detail-pill-list-compact replay-empty-tags">
+                  <span className="table-chip table-chip-muted">dom snapshot</span>
+                  <span className="table-chip table-chip-muted">pointer trail</span>
+                  <span className="table-chip table-chip-muted">timeline anchors</span>
+                </div>
               </div>
             </div>
           )}
@@ -836,7 +1194,7 @@ export function ReplaysPage() {
           </div>
           {error ? <p className="status-message error">加载失败: {error}</p> : null}
           {loading && !replays ? <p className="status-message">Replay 数据加载中...</p> : null}
-          <div className="replay-list-scroll alert-scroll-region">
+          <div className="replay-list-scroll alert-scroll-region alert-scroll-region-tall">
           {(replays ?? []).map((replay) => (
             <div className={selectedId === replay.id ? 'clickable-card replay-list-card replay-list-card-active' : 'clickable-card replay-list-card'} key={replay.id} onClick={() => setSelectedId(replay.id)}>
               <div className="replay-list-card-top">
@@ -847,9 +1205,12 @@ export function ReplaysPage() {
                 {replay.userLabel} / {replay.page}
               </p>
               <p>{replay.highlight}</p>
+              <div className="detail-pill-list detail-pill-list-compact alert-card-tags">
+                <span className="table-chip table-chip-muted">{replay.id}</span>
+              </div>
             </div>
           ))}
-          {!loading && !error && !replays?.length ? <p className="status-message status-message-empty">暂无 Replay 数据。</p> : null}
+          {!loading && !error && !replays?.length ? <div className="panel-empty-state"><strong>暂无 Replay 数据</strong><span>当前项目尚未产生新的会话录制，稍后会自动轮询刷新。</span></div> : null}
           </div>
           {viewState ? (
             <div className="debug-panels">
@@ -912,7 +1273,7 @@ export function ReplaysPage() {
             </div>
           ) : null}
           {detail.data?.events?.length ? (
-            <div className="event-stream-list alert-scroll-region alert-scroll-region-soft">
+            <div className="event-stream-list alert-scroll-region alert-scroll-region-soft alert-scroll-region-tall">
               {detail.data.events.map((event, index) => (
                 <button
                   className={index === cursor ? 'event-stream-item event-stream-item-active' : 'event-stream-item'}

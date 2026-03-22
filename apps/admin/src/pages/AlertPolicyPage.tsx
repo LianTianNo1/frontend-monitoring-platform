@@ -78,6 +78,11 @@ export function AlertPolicyPage() {
     policy.notifyOnIgnore ? '忽略通知' : null,
   ].filter(Boolean).length;
   const recipientCount = recipientSummary === '尚未配置' ? 0 : recipientSummary.split(',').map((item) => item.trim()).filter(Boolean).length;
+  const policyRouteLabel = [
+    policy.notifyOnTrigger ? 'trigger' : null,
+    policy.notifyOnRecovery ? 'recovery' : null,
+    policy.notifyOnIgnore ? 'ignore' : null,
+  ].filter(Boolean).join(' / ') || 'none';
 
   async function handleSave() {
     setStatus('');
@@ -136,6 +141,12 @@ export function AlertPolicyPage() {
 
         <div className="settings-layout">
           <form className="release-form release-form-elevated" onSubmit={(event) => event.preventDefault()}>
+            <div className="toolbar-meta-strip">
+              <span className="table-chip table-chip-muted">recipients {recipientCount || 0}</span>
+              <span className="table-chip table-chip-muted">channels {activeChannels}</span>
+              <span className="table-chip table-chip-muted">route {policyRouteLabel}</span>
+            </div>
+
             <div className="release-form-grid settings-form-grid">
               <label className="filter-field release-form-grid-wide">
                 <span>默认收件人</span>
@@ -150,6 +161,18 @@ export function AlertPolicyPage() {
                 <span>覆盖关系</span>
                 <strong>Rule recipients → Project recipients → SMTP To</strong>
                 <p>不改变现有策略逻辑，只把最终命中链路明确展示，减少配置误解。</p>
+              </article>
+
+              <article className="inline-info-card">
+                <span>当前命中出口</span>
+                <strong>{smtp.host ? `${smtp.host}:${smtp.port}` : '未配置 SMTP Host'}</strong>
+                <p>{smtp.secure ? 'SSL/TLS 安全连接' : 'Plain / STARTTLS 连接'}</p>
+              </article>
+
+              <article className="inline-info-card">
+                <span>默认发件人</span>
+                <strong>{smtp.from || '未配置发件人'}</strong>
+                <p>{smtp.user ? `认证账号 ${smtp.user}` : '尚未配置 SMTP 用户名'}</p>
               </article>
 
               <label className="filter-field settings-checkbox-field">
@@ -192,6 +215,11 @@ export function AlertPolicyPage() {
               <span>SMTP 出口</span>
               <strong>{smtp.from || '未配置发件人'}</strong>
               <p>{smtp.host ? `${smtp.host}:${smtp.port} / ${smtp.secure ? 'SSL/TLS' : 'Plain/STARTTLS'}` : '请前往设置页完成 SMTP 配置。'}</p>
+            </article>
+            <article className="monitoring-mini-stat monitoring-mini-stat-neutral release-side-card">
+              <span>通知矩阵</span>
+              <strong>{policyRouteLabel}</strong>
+              <p>统一展示项目级通知事件范围，减少“规则触发了但为什么没有发信”的认知落差。</p>
             </article>
             <article className="monitoring-mini-stat monitoring-mini-stat-alert release-side-card">
               <span>策略说明</span>

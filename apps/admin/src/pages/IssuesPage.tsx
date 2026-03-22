@@ -73,6 +73,7 @@ export function IssuesPage() {
   const openCount = issueList.filter((issue) => issue.status === 'open').length;
   const resolvedCount = issueList.filter((issue) => issue.status === 'resolved').length;
   const regressionCount = issueList.filter((issue) => issue.isRegression).length;
+  const assignedCount = issueList.filter((issue) => issue.assignee).length;
   const selectedDetail = detail.data;
   const selectedIssue = issueList.find((issue) => issue.id === selectedId) ?? null;
 
@@ -81,11 +82,38 @@ export function IssuesPage() {
   }, [selectedDetail?.id, selectedDetail?.assignee]);
 
   return (
-    <SectionCard
-      title="Issue 列表"
-      subtitle="集中处理高影响错误、回归与待分派问题"
-      accent="linear-gradient(135deg, #293557, #465d94)"
-    >
+    <div className="page-grid">
+      <section className="dashboard-hero dashboard-hero-compact page-hero-issues">
+        <div className="dashboard-hero-main">
+          <p className="eyebrow">Issue Triage</p>
+          <h3>把错误聚合、分派与回放入口收束成同一条排障动线。</h3>
+          <p>先在高密度列表判断优先级，再在详情侧栏完成指派、状态变更、样本核对与关联回放跳转。</p>
+        </div>
+        <div className="dashboard-hero-side">
+          <div>
+            <span>Open Queue</span>
+            <strong>{openCount}</strong>
+          </div>
+          <div>
+            <span>Resolved</span>
+            <strong>{resolvedCount}</strong>
+          </div>
+          <div>
+            <span>Regression</span>
+            <strong>{regressionCount}</strong>
+          </div>
+          <div>
+            <span>Assigned</span>
+            <strong>{assignedCount}</strong>
+          </div>
+        </div>
+      </section>
+
+      <SectionCard
+        title="Issue 列表"
+        subtitle="集中处理高影响错误、回归与待分派问题"
+        accent="linear-gradient(135deg, #293557, #465d94)"
+      >
       <div className="issues-toolbar">
         <div className="issues-summary-grid">
           <article className="issues-summary-card">
@@ -137,6 +165,11 @@ export function IssuesPage() {
               </select>
             </label>
           </section>
+          <div className="toolbar-meta-strip">
+            <span className="table-chip table-chip-muted">assigned {assignedCount}</span>
+            <span className="table-chip table-chip-muted">selected {selectedIssue?.status ?? 'none'}</span>
+            <span className="table-chip table-chip-muted">range {dateRange}</span>
+          </div>
         </section>
       </div>
 
@@ -145,7 +178,7 @@ export function IssuesPage() {
       {actionMessage ? <p className="status-message">{actionMessage}</p> : null}
       {actionError ? <p className="status-message error">{actionError}</p> : null}
 
-      <div className="issue-list issue-list-elevated">
+      <div className="issue-list issue-list-elevated issue-list-scrollable">
         {issueList.map((issue) => (
           <article className={selectedId === issue.id ? 'issue-card clickable-card issue-card-dense issue-card-active' : 'issue-card clickable-card issue-card-dense'} key={issue.id} onClick={() => setSelectedId(issue.id)}>
             <div className="issue-card-main">
@@ -170,7 +203,7 @@ export function IssuesPage() {
             </div>
           </article>
         ))}
-        {!loading && !error && !issues?.length ? <p className="status-message status-message-empty">暂无错误聚合数据。</p> : null}
+        {!loading && !error && !issues?.length ? <div className="panel-empty-state"><strong>暂无错误聚合数据</strong><span>当前筛选条件下没有 issue，可继续观察实时上报或放宽过滤条件。</span></div> : null}
       </div>
 
       {selectedId ? (
@@ -220,8 +253,15 @@ export function IssuesPage() {
                 <div>
                   <span>回归</span>
                   <strong>{selectedDetail.isRegression ? '是' : '否'}</strong>
+                  </div>
                 </div>
-              </div>
+
+                <div className="detail-pill-list detail-pill-list-compact">
+                  <span className={`issue-level-pill issue-level-${selectedDetail.level.toLowerCase()}`}>{selectedDetail.level}</span>
+                  <span className={`issue-status-pill issue-status-${selectedDetail.status}`}>{selectedDetail.status}</span>
+                  <span className="table-chip table-chip-muted">{selectedDetail.environment}</span>
+                  <span className="table-chip table-chip-muted">{selectedDetail.browser}</span>
+                </div>
 
               <div className="issue-actions issue-actions-panel">
                 <input
@@ -250,6 +290,7 @@ export function IssuesPage() {
                 </div>
               </div>
               <h4>错误样本</h4>
+              <div className="table-panel table-panel-scroll">
               <table className="data-table compact-table">
                 <thead>
                   <tr>
@@ -268,6 +309,7 @@ export function IssuesPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
               <h4>关联事件</h4>
               <div className="issue-timeline issue-scroll-region">
                 {selectedDetail.relatedEvents.map((event) => (
@@ -310,6 +352,7 @@ export function IssuesPage() {
           ) : null}
         </div>
       ) : null}
-    </SectionCard>
+      </SectionCard>
+    </div>
   );
 }

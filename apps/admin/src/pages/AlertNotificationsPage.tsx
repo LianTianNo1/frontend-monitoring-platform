@@ -65,6 +65,7 @@ export function AlertNotificationsPage() {
   const failedCount = notifications.filter((item) => item.status === 'failed').length;
   const recoveredCount = notifications.filter((item) => item.lifecycleStatus === 'recovered').length;
   const activeCount = notifications.filter((item) => item.lifecycleStatus === 'active').length;
+  const selectedIndex = selectedNotification ? filteredNotifications.findIndex((item) => item.id === selectedNotification.id) + 1 : 0;
 
   return (
     <div className="page-grid">
@@ -130,6 +131,11 @@ export function AlertNotificationsPage() {
               </select>
             </label>
           </div>
+          <div className="toolbar-meta-strip">
+            <span className="table-chip table-chip-muted">records {filteredNotifications.length}</span>
+            <span className="table-chip table-chip-muted">failed {failedCount}</span>
+            <span className="table-chip table-chip-muted">focus {selectedIndex ? `${selectedIndex}/${filteredNotifications.length}` : 'none'}</span>
+          </div>
         </div>
 
         {error ? <p className="status-message error">加载失败：{error}</p> : null}
@@ -139,9 +145,9 @@ export function AlertNotificationsPage() {
           <div className="alert-list-shell">
             <div className="monitoring-table-headline alert-list-headline">
               <strong>通知流</strong>
-              <span>{filteredNotifications.length} records</span>
+              <span>{filteredNotifications.length} records / 发送历史</span>
             </div>
-            <div className="alert-log-list alert-scroll-region">
+            <div className="alert-log-list alert-scroll-region alert-scroll-region-tall">
             {filteredNotifications.map((item) => (
               <article
                 key={item.id}
@@ -162,9 +168,13 @@ export function AlertNotificationsPage() {
                   <span>{new Date(item.createdAt).toLocaleString('zh-CN')}</span>
                   <span>{item.sentTo || '--'}</span>
                 </div>
+                <div className="detail-pill-list detail-pill-list-compact alert-card-tags">
+                  <span className="table-chip table-chip-muted">trigger {formatValue(item.triggerValue, item.ruleKey)}</span>
+                  <span className="table-chip table-chip-muted">threshold {formatValue(item.thresholdValue, item.ruleKey)}</span>
+                </div>
               </article>
             ))}
-            {!loading && !filteredNotifications.length ? <p className="status-message status-message-empty">没有符合当前筛选条件的通知记录。</p> : null}
+            {!loading && !filteredNotifications.length ? <div className="panel-empty-state"><strong>没有符合条件的通知记录</strong><span>调整筛选项后可继续查看 SMTP 投递与生命周期历史。</span></div> : null}
             </div>
           </div>
 
@@ -177,7 +187,7 @@ export function AlertNotificationsPage() {
               {selectedNotification ? <span className="detail-header-tag">{selectedNotification.status}</span> : null}
             </div>
 
-            {!selectedNotification ? <p className="status-message status-message-empty">从左侧选择一条通知记录以查看邮件内容与发送上下文。</p> : null}
+            {!selectedNotification ? <div className="panel-empty-state"><strong>选择一条通知记录</strong><span>可查看邮件标题、正文、投递状态与人工动作备注。</span></div> : null}
 
             {selectedNotification ? (
               <div className="detail-body detail-body-rich">
@@ -215,6 +225,12 @@ export function AlertNotificationsPage() {
                   </div>
                 </div>
 
+                <div className="detail-pill-list detail-pill-list-compact">
+                  <span className={selectedNotification.status === 'sent' ? 'table-chip' : 'table-chip table-chip-warn'}>{selectedNotification.status}</span>
+                  <span className="table-chip table-chip-muted">{selectedNotification.lifecycleStatus}</span>
+                  <span className="table-chip table-chip-muted">{selectedNotification.notificationType}</span>
+                </div>
+
                 <div className="detail-subsection">
                   <div className="detail-subsection-header">
                     <strong>标题</strong>
@@ -230,7 +246,7 @@ export function AlertNotificationsPage() {
                     <strong>正文内容</strong>
                     <span>保留模板渲染后的最终邮件文本</span>
                   </div>
-                  <pre className="alert-message-block alert-message-code">{selectedNotification.body}</pre>
+                  <pre className="alert-message-block alert-message-code alert-preview-scroll">{selectedNotification.body}</pre>
                 </div>
 
                 <div className="detail-subsection">

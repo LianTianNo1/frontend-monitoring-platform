@@ -39,6 +39,8 @@ export function EventsPage() {
   }, [events]);
 
   const selectedEvent = detail.data;
+  const releaseCount = new Set((events ?? []).map((event) => event.release).filter(Boolean)).size;
+  const envCount = new Set((events ?? []).map((event) => event.env).filter(Boolean)).size;
 
   return (
     <div className="page-grid">
@@ -101,18 +103,23 @@ export function EventsPage() {
               </article>
             </div>
           </div>
+          <div className="toolbar-meta-strip">
+            <span className="table-chip table-chip-muted">releases {releaseCount || '--'}</span>
+            <span className="table-chip table-chip-muted">envs {envCount || '--'}</span>
+            <span className="table-chip table-chip-muted">selected {selectedEvent?.type ?? 'none'}</span>
+          </div>
         </div>
 
         {error ? <p className="status-message error">加载失败: {error}</p> : null}
         {loading && !events ? <p className="status-message">事件流加载中...</p> : null}
 
         <div className="monitoring-split-layout">
-          <div className="monitoring-table-shell">
+          <div className="monitoring-table-shell monitoring-table-shell-dense">
             <div className="monitoring-table-headline">
               <strong>原始事件列表</strong>
-              <span>{filteredEvents.length} 条结果</span>
+              <span>{filteredEvents.length} 条结果 / 高频实时流</span>
             </div>
-            <div className="monitoring-table-wrap">
+            <div className="monitoring-table-wrap monitoring-table-wrap-tall">
               <table className="data-table data-table-dense">
                 <thead>
                   <tr>
@@ -158,7 +165,12 @@ export function EventsPage() {
                   ))}
                   {!filteredEvents.length ? (
                     <tr>
-                      <td colSpan={6}>{events?.length ? '没有匹配当前关键词的事件' : '暂无原始事件数据'}</td>
+                      <td colSpan={6}>
+                        <div className="table-empty-state">
+                          <strong>{events?.length ? '没有匹配当前关键词的事件' : '暂无原始事件数据'}</strong>
+                          <span>{events?.length ? '尝试放宽关键词或等待下一轮轮询。' : '当前项目尚未写入新的 SDK 事件。'}</span>
+                        </div>
+                      </td>
                     </tr>
                   ) : null}
                 </tbody>
@@ -177,7 +189,7 @@ export function EventsPage() {
               ) : null}
             </div>
 
-            {!selectedId ? <p className="status-message">从左侧选择一条事件以查看 payload、breadcrumb 与上下文信息。</p> : null}
+            {!selectedId ? <div className="panel-empty-state"><strong>选择一条事件开始排查</strong><span>右侧会展示事件上下文、breadcrumb 与原始 payload。</span></div> : null}
             {detail.error ? <p className="status-message error">详情加载失败: {detail.error}</p> : null}
             {detail.loading ? <p className="status-message">详情加载中...</p> : null}
 
@@ -217,10 +229,20 @@ export function EventsPage() {
                   </div>
                 </div>
 
+                <div className="detail-pill-list detail-pill-list-compact">
+                  <span className="table-chip">{selectedEvent.level}</span>
+                  <span className="table-chip table-chip-muted">{selectedEvent.appId}</span>
+                  <span className="table-chip table-chip-muted">{selectedEvent.env ?? 'unknown env'}</span>
+                  <span className="table-chip table-chip-muted">{selectedEvent.release ?? 'no release'}</span>
+                </div>
+
                 {selectedEvent.breadcrumbs?.length ? (
                   <div className="detail-subsection">
-                    <p className="eyebrow">Breadcrumbs</p>
-                    <div className="detail-pill-list">
+                    <div className="detail-subsection-header">
+                      <strong>Breadcrumbs</strong>
+                      <span>{selectedEvent.breadcrumbs.length} 条链路提示</span>
+                    </div>
+                    <div className="detail-pill-list detail-scroll-soft">
                       {selectedEvent.breadcrumbs.slice(0, 6).map((item, index) => (
                         <span className="table-chip table-chip-muted" key={`${item.type}-${item.timestamp}-${index}`}>
                           {item.type}
@@ -231,8 +253,11 @@ export function EventsPage() {
                 ) : null}
 
                 <div className="detail-subsection">
-                  <p className="eyebrow">Payload</p>
-                  <pre>{JSON.stringify(selectedEvent.payload, null, 2)}</pre>
+                  <div className="detail-subsection-header">
+                    <strong>Payload</strong>
+                    <span>原始上报载荷</span>
+                  </div>
+                  <pre className="code-scroll-block code-scroll-block-tall">{JSON.stringify(selectedEvent.payload, null, 2)}</pre>
                 </div>
               </div>
             ) : null}

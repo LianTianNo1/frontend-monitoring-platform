@@ -145,6 +145,7 @@ export function AlertRulesPage() {
     return item.enabled && currentValue >= threshold;
   }).length;
   const lifecycleActiveCount = notifications.filter((item) => item.lifecycleStatus === 'active').length;
+  const disabledRules = rules.length - activeRules;
 
   function updateRule(ruleKey: AlertRuleKey, patch: Partial<AlertRule>) {
     setRules((current) => current.map((rule) => (rule.ruleKey === ruleKey ? { ...rule, ...patch } : rule)));
@@ -242,9 +243,14 @@ export function AlertRulesPage() {
           <div className="alert-list-shell">
             <div className="monitoring-table-headline alert-list-headline">
               <strong>规则目录</strong>
-              <span>{rules.length} rules</span>
+              <span>{rules.length} rules / 阈值矩阵</span>
             </div>
-            <div className="alert-rule-list alert-scroll-region">
+            <div className="toolbar-meta-strip">
+              <span className="table-chip table-chip-muted">enabled {activeRules}</span>
+              <span className="table-chip table-chip-muted">triggered {triggeredRules}</span>
+              <span className="table-chip table-chip-muted">disabled {disabledRules}</span>
+            </div>
+            <div className="alert-rule-list alert-scroll-region alert-scroll-region-tall">
             {rules.map((rule) => {
               const currentValue = getSnapshotValue(rule.ruleKey, snapshot);
               const tone = ruleSignalTone[rule.ruleKey];
@@ -256,12 +262,13 @@ export function AlertRulesPage() {
                   onClick={() => setSelectedRuleKey(rule.ruleKey)}
                 >
                   <div className="alert-rule-card-top">
-                    <div className="detail-pill-list detail-pill-list-compact">
-                      <span className={`table-chip ${rule.enabled ? '' : 'table-chip-muted'}`}>{rule.enabled ? 'Enabled' : 'Disabled'}</span>
-                      <span className="table-chip table-chip-muted">{rule.ruleKey}</span>
+                      <div className="detail-pill-list detail-pill-list-compact">
+                        <span className={`table-chip ${rule.enabled ? '' : 'table-chip-muted'}`}>{rule.enabled ? 'Enabled' : 'Disabled'}</span>
+                        <span className="table-chip table-chip-muted">{rule.ruleKey}</span>
+                        {currentValue >= (rule.thresholdRate ?? rule.thresholdCount ?? 0) && rule.enabled ? <span className="table-chip table-chip-warn">Triggered</span> : null}
+                      </div>
+                      <span className={`alert-rule-indicator alert-rule-indicator-${tone}`} />
                     </div>
-                    <span className={`alert-rule-indicator alert-rule-indicator-${tone}`} />
-                  </div>
                   <h4>{rule.name}</h4>
                   <p>{ruleDescriptions[rule.ruleKey]}</p>
                   <div className="alert-rule-card-stats">
@@ -298,7 +305,7 @@ export function AlertRulesPage() {
               {selectedRule ? <span className="detail-header-tag">{selectedRule.ruleKey}</span> : null}
             </div>
 
-            {!selectedRule ? <p className="status-message">请选择一条规则开始编辑。</p> : null}
+            {!selectedRule ? <div className="panel-empty-state"><strong>请选择一条规则开始编辑</strong><span>右侧会展示阈值、冷却窗口和生命周期动作。</span></div> : null}
 
             {selectedRule ? (
               <div className="detail-body detail-body-rich">
@@ -319,6 +326,13 @@ export function AlertRulesPage() {
                     <span>更新时间</span>
                     <strong>{formatDate(selectedRule.updatedAt)}</strong>
                   </article>
+                </div>
+
+                <div className="detail-pill-list detail-pill-list-compact">
+                  <span className={`table-chip ${selectedRule.enabled ? '' : 'table-chip-muted'}`}>{selectedRule.enabled ? 'enabled' : 'disabled'}</span>
+                  <span className="table-chip table-chip-muted">window {selectedRule.windowMinutes}m</span>
+                  <span className="table-chip table-chip-muted">cooldown {selectedRule.cooldownMinutes}m</span>
+                  <span className="table-chip table-chip-muted">samples {selectedRule.minSamples}</span>
                 </div>
 
                 <div className="release-form release-form-elevated alert-editor-panel">
@@ -388,7 +402,7 @@ export function AlertRulesPage() {
                     <strong>生命周期记录</strong>
                     <span>最近 6 条与当前规则相关的发送 / 人工动作</span>
                   </div>
-                  <div className="alert-lifecycle-list alert-scroll-region alert-scroll-region-soft">
+                  <div className="alert-lifecycle-list alert-scroll-region alert-scroll-region-soft alert-scroll-region-tall">
                     {lifecycleRows.length ? lifecycleRows.map((item) => (
                       <article key={item.id} className="alert-lifecycle-item">
                         <div>
@@ -404,7 +418,7 @@ export function AlertRulesPage() {
                           <span>{item.actionNote || item.subject}</span>
                         </div>
                       </article>
-                    )) : <p className="status-message status-message-empty">当前规则还没有生命周期记录。</p>}
+                    )) : <div className="panel-empty-state panel-empty-state-soft"><strong>当前规则还没有生命周期记录</strong><span>触发、恢复或忽略后，这里会保留最近操作轨迹。</span></div>}
                   </div>
                 </div>
               </div>

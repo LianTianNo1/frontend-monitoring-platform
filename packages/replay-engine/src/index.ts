@@ -20,7 +20,15 @@ type ReplayEvent =
         scrollX: number;
         scrollY: number;
         viewport: { width: number; height: number };
-        inlineStyles: string[];
+        documentStyles: {
+          htmlBackgroundColor: string;
+          bodyBackgroundColor: string;
+          bodyColor: string;
+        };
+        inlineStyles: Array<{
+          cssText: string;
+          sourceHref?: string;
+        }>;
         stylesheets: Array<{
           href: string;
           rel: string;
@@ -62,6 +70,8 @@ type NodeState = {
 
 const RESOURCE_URL_ATTRS = new Set(['src', 'href', 'poster']);
 const MAX_INLINE_STYLE_TEXT_LENGTH = 350_000;
+const FULL_SNAPSHOT_DELAYS = [300, 1200, 3000, 6000];
+const FULL_SNAPSHOT_MIN_INTERVAL = 1200;
 
 function createNodeState(): NodeState {
   return {
@@ -118,10 +128,47 @@ function normalizeAttributeValue(name: string, value: string) {
 }
 
 function collectElementAttributes(element: Element) {
-  return Array.from(element.attributes).reduce<Record<string, string>>((acc, attr) => {
+  const attributes = Array.from(element.attributes).reduce<Record<string, string>>((acc, attr) => {
     acc[attr.name] = normalizeAttributeValue(attr.name, attr.value);
     return acc;
   }, {});
+
+  if (element instanceof HTMLImageElement) {
+    if (element.currentSrc) {
+      attributes.src = toAbsoluteUrl(element.currentSrc);
+    }
+    const currentSrcset = element.getAttribute('srcset') ?? '';
+    if (currentSrcset) {
+      attributes.srcset = normalizeSrcset(currentSrcset);
+    }
+  }
+
+  if (element instanceof HTMLSourceElement) {
+    if (element.src) {
+      attributes.src = toAbsoluteUrl(element.src);
+    }
+    if (element.srcset) {
+      attributes.srcset = normalizeSrcset(element.srcset);
+    }
+  }
+
+  if (element instanceof HTMLLinkElement && element.href) {
+    attributes.href = toAbsoluteUrl(element.href);
+  }
+
+  return attributes;
+}
+
+function captureCanvasImage(element: HTMLCanvasElement) {
+  try {
+    if (element.width <= 0 || element.height <= 0) {
+      return '';
+    }
+
+    return element.toDataURL('image/png');
+  } catch {
+    return '';
+  }
 }
 
 function serializeNode(node: Node, state: NodeState): SerializedNode | null {
@@ -170,6 +217,15 @@ function serializeNode(node: Node, state: NodeState): SerializedNode | null {
       attributes.selected = 'true';
     }
 
+    if (element instanceof HTMLCanvasElement) {
+      const image = captureCanvasImage(element);
+      if (image) {
+        attributes['data-replay-canvas-image'] = image;
+        attributes.width = String(element.width);
+        attributes.height = String(element.height);
+      }
+    }
+
     return {
       id: getNodeId(node, state),
       type: 'element',
@@ -187,6 +243,8 @@ function serializeNode(node: Node, state: NodeState): SerializedNode | null {
 function createFullSnapshot(state: NodeState): ReplayEvent {
   const inlineStyles = collectInlineStyles();
   const stylesheets = collectStylesheetLinks();
+  const htmlStyle = window.getComputedStyle(document.documentElement);
+  const bodyStyle = document.body ? window.getComputedStyle(document.body) : null;
   return {
     type: 'full_snapshot',
     timestamp: Date.now(),
@@ -199,6 +257,11 @@ function createFullSnapshot(state: NodeState): ReplayEvent {
       viewport: {
         width: window.innerWidth,
         height: window.innerHeight,
+      },
+      documentStyles: {
+        htmlBackgroundColor: htmlStyle.backgroundColor,
+        bodyBackgroundColor: bodyStyle?.backgroundColor ?? '',
+        bodyColor: bodyStyle?.color ?? htmlStyle.color,
       },
       inlineStyles,
       stylesheets,
@@ -217,13 +280,28 @@ function getStyleSheetCssText(sheet: CSSStyleSheet) {
   }
 }
 
+function getStyleSheetSourceHref(sheet: CSSStyleSheet) {
+  const ownerNode = sheet.ownerNode;
+  if (ownerNode instanceof HTMLLinkElement && ownerNode.href) {
+    return toAbsoluteUrl(ownerNode.href);
+  }
+
+  const ownerDocument = ownerNode?.ownerDocument;
+  if (ownerDocument?.baseURI) {
+    return ownerDocument.baseURI;
+  }
+
+  return document.baseURI || window.location.href;
+}
+
 function collectInlineStyles() {
-  const styleTexts = new Set<string>();
+  const styleEntries = new Map<string, { cssText: string; sourceHref?: string }>();
   let totalLength = 0;
 
-  const appendCssText = (cssText: string) => {
+  const appendCssText = (cssText: string, sourceHref?: string) => {
     const normalized = cssText.trim();
-    if (!normalized || styleTexts.has(normalized) || totalLength >= MAX_INLINE_STYLE_TEXT_LENGTH) {
+    const dedupeKey = `${sourceHref ?? ''}::${normalized}`;
+    if (!normalized || styleEntries.has(dedupeKey) || totalLength >= MAX_INLINE_STYLE_TEXT_LENGTH) {
       return;
     }
 
@@ -233,24 +311,28 @@ function collectInlineStyles() {
       return;
     }
 
-    styleTexts.add(limited);
+    styleEntries.set(dedupeKey, {
+      cssText: limited,
+      sourceHref,
+    });
     totalLength += limited.length;
   };
 
   document.querySelectorAll('style').forEach((element) => {
-    appendCssText(element.textContent ?? '');
+    appendCssText(element.textContent ?? '', document.baseURI || window.location.href);
   });
 
   Array.from(document.styleSheets).forEach((sheet) => {
-    appendCssText(getStyleSheetCssText(sheet as CSSStyleSheet));
+    const stylesheet = sheet as CSSStyleSheet;
+    appendCssText(getStyleSheetCssText(stylesheet), getStyleSheetSourceHref(stylesheet));
   });
 
   const adoptedSheets = (document as Document & { adoptedStyleSheets?: CSSStyleSheet[] }).adoptedStyleSheets ?? [];
   adoptedSheets.forEach((sheet) => {
-    appendCssText(getStyleSheetCssText(sheet));
+    appendCssText(getStyleSheetCssText(sheet), document.baseURI || window.location.href);
   });
 
-  return [...styleTexts];
+  return [...styleEntries.values()];
 }
 
 function collectStylesheetLinks() {
@@ -307,9 +389,11 @@ export function createReplayEngine(options: ReplayEngineOptions) {
   let cleanupFns: Array<() => void> = [];
   let state = createNodeState();
   let deferredSnapshotTimers: number[] = [];
+  let scheduledSnapshotTimers: number[] = [];
   let pendingMutations: MutationRecord[] = [];
   let mutationFlushTimer: number | null = null;
   let lastPointerMoveAt = 0;
+  let lastFullSnapshotAt = 0;
 
   function teardown() {
     observer?.disconnect();
@@ -318,6 +402,8 @@ export function createReplayEngine(options: ReplayEngineOptions) {
     cleanupFns = [];
     deferredSnapshotTimers.forEach((timer) => window.clearTimeout(timer));
     deferredSnapshotTimers = [];
+    scheduledSnapshotTimers.forEach((timer) => window.clearTimeout(timer));
+    scheduledSnapshotTimers = [];
     pendingMutations = [];
     if (mutationFlushTimer) {
       window.clearTimeout(mutationFlushTimer);
@@ -381,15 +467,36 @@ export function createReplayEngine(options: ReplayEngineOptions) {
     });
   }
 
+  function pushFullSnapshot() {
+    const snapshot = createFullSnapshot(state);
+    events.push(snapshot);
+    lastFullSnapshotAt = snapshot.timestamp;
+  }
+
+  function scheduleFullSnapshot(delay: number) {
+    const timer = window.setTimeout(() => {
+      scheduledSnapshotTimers = scheduledSnapshotTimers.filter((item) => item !== timer);
+      if (Date.now() - lastFullSnapshotAt < FULL_SNAPSHOT_MIN_INTERVAL) {
+        return;
+      }
+
+      pushFullSnapshot();
+    }, delay);
+
+    scheduledSnapshotTimers.push(timer);
+  }
+
   return {
     start() {
       teardown();
       state = createNodeState();
       startedAt = Date.now();
-      events = [createFullSnapshot(state)];
-      deferredSnapshotTimers = [500, 1500, 3000].map((delay) =>
+      const firstSnapshot = createFullSnapshot(state);
+      lastFullSnapshotAt = firstSnapshot.timestamp;
+      events = [firstSnapshot];
+      deferredSnapshotTimers = FULL_SNAPSHOT_DELAYS.map((delay) =>
         window.setTimeout(() => {
-          events.push(createFullSnapshot(state));
+          pushFullSnapshot();
         }, delay),
       );
 
@@ -432,6 +539,9 @@ export function createReplayEngine(options: ReplayEngineOptions) {
 
         mutationFlushTimer = window.setTimeout(() => {
           recordMutation(pendingMutations);
+          if (pendingMutations.length >= 8) {
+            scheduleFullSnapshot(900);
+          }
           pendingMutations = [];
           mutationFlushTimer = null;
         }, 120);
@@ -475,6 +585,7 @@ export function createReplayEngine(options: ReplayEngineOptions) {
             targetId: getTargetNodeId(event.target, state),
           },
         });
+        scheduleFullSnapshot(800);
       };
 
       const onScroll = () => {
@@ -499,6 +610,7 @@ export function createReplayEngine(options: ReplayEngineOptions) {
             height: window.innerHeight,
           },
         });
+        scheduleFullSnapshot(600);
       };
 
       const onInput = (event: Event) => {
@@ -517,6 +629,8 @@ export function createReplayEngine(options: ReplayEngineOptions) {
             checked: target instanceof HTMLInputElement ? target.checked : undefined,
           },
         });
+
+        scheduleFullSnapshot(1000);
       };
 
       window.addEventListener('mousemove', onPointerMove, true);
