@@ -1147,17 +1147,27 @@ export class MysqlStoreService implements OnModuleInit {
 
   async getReplaysWithFilters(filters: MonitorQueryFilters): Promise<ReplaySummary[]> {
     const whereClause = filters.projectId ? `WHERE project_id = ${this.escape(filters.projectId)}` : '';
-    const [result] = await this.pool.query(
-      `SELECT * FROM monitor_replays ${whereClause} ORDER BY started_at DESC LIMIT 100`,
+    const [idResult] = await this.pool.query(
+      `SELECT segment_id, session_id, started_at, ended_at
+       FROM monitor_replays ${whereClause}
+       ORDER BY started_at DESC
+       LIMIT 100`,
     );
-    const rows = result as ReplayRow[];
+    const rows = idResult as Array<Pick<ReplayRow, 'segment_id' | 'session_id' | 'started_at' | 'ended_at'>>;
 
     if (!rows.length) {
       return [];
     }
 
-    return rows.map((row: ReplayRow) => {
-      const events = parseJsonValue<Array<Record<string, unknown>>>(row.events_json, []);
+    const segmentIds = rows.map((row) => this.escape(row.segment_id)).join(', ');
+    const [detailResult] = await this.pool.query(
+      `SELECT segment_id, events_json FROM monitor_replays WHERE segment_id IN (${segmentIds})`,
+    );
+    const detailRows = detailResult as Array<Pick<ReplayRow, 'segment_id' | 'events_json'>>;
+    const detailMap = new Map(detailRows.map((row) => [row.segment_id, row.events_json]));
+
+    return rows.map((row) => {
+      const events = parseJsonValue<Array<Record<string, unknown>>>(detailMap.get(row.segment_id), []);
 
       return {
         id: row.segment_id,
@@ -1717,12 +1727,14 @@ export class MysqlStoreService implements OnModuleInit {
         events_json JSON NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_replays_started_at (started_at),
-        INDEX idx_replays_project (project_id)
+        INDEX idx_replays_project (project_id),
+        INDEX idx_replays_project_started_at (project_id, started_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
 
     await this.ensureColumn('monitor_replays', 'project_id', 'VARCHAR(128) NULL AFTER session_id');
     await this.ensureIndex('monitor_replays', 'idx_replays_project', 'project_id');
+    await this.ensureIndex('monitor_replays', 'idx_replays_project_started_at', 'project_id, started_at');
 
     await this.pool.execute(`
       CREATE TABLE IF NOT EXISTS monitor_releases (
